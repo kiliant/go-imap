@@ -1048,6 +1048,8 @@ func TestDiscardLineRefusesAfterFatal(t *testing.T) {
 func TestDiscardValue(t *testing.T) {
 	tests := []struct{ name, in, rest string }{
 		{name: "atom", in: "ATOM rest", rest: " rest"},
+		{name: "backslash-atom", in: "\\Inbox rest", rest: " rest"},
+		{name: "flag-wildcard", in: "(\\* \\Seen) rest", rest: " rest"},
 		{name: "quoted", in: `"a b" rest`, rest: " rest"},
 		{name: "literal", in: "{3}\r\nabc rest", rest: " rest"},
 		{name: "list", in: "(A (B {1}\r\nx) C) rest", rest: " rest"},
@@ -1067,6 +1069,11 @@ func TestDiscardValue(t *testing.T) {
 			}
 		})
 	}
+	t.Run("bare-backslash", func(t *testing.T) {
+		if err := dec("\\ rest").DiscardValue(); err == nil {
+			t.Fatal("DiscardValue accepted a bare backslash")
+		}
+	})
 }
 
 func TestCaptureValueSequenceSets(t *testing.T) {

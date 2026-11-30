@@ -281,6 +281,60 @@ func TestFetchUnknownItemIsPreservedVerbatim(t *testing.T) {
 	}
 }
 
+func TestFetchGmailLabelsArePreservedVerbatim(t *testing.T) {
+	const labels = "X-GM-LABELS"
+	const value = `(\Inbox \Sent Important "Muy Importante")`
+	const response = "* 1 FETCH (" + labels + " " + value + " UID 4)\r\n"
+
+	check := func(t *testing.T, data *imap.FetchMessageData) {
+		t.Helper()
+		if uid := data.Items["UID"]; len(uid) != 1 || uid[0] != imap.FetchDataUID(4) {
+			t.Fatalf("UID after labels = %#v", uid)
+		}
+		items := data.Items[labels]
+		if len(items) != 1 {
+			t.Fatalf("%s items = %#v", labels, items)
+		}
+		raw, ok := items[0].(*imap.FetchDataRaw)
+		if !ok {
+			t.Fatalf("%s item = %#v", labels, items[0])
+		}
+		if got, err := io.ReadAll(raw.Reader); err != nil || string(got) != value {
+			t.Fatalf("raw %s = %q, %v; want %q", labels, got, err, value)
+		}
+	}
+
+	t.Run("requested", func(t *testing.T) {
+		c, _ := scriptedServer(t, response+"$TAG OK done\r\n")
+		setState(c, StateSelected)
+		ctx := testContext(t)
+		cmd := c.Fetch(imap.SeqSetNum(1), nil, imap.FetchItemKeyword(labels), imap.FetchItemUID)
+		data, err := cmd.Next(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, data)
+		if err := cmd.Wait(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("unsolicited", func(t *testing.T) {
+		updates := make(chan *imap.FetchMessageData, 1)
+		if err := runUnilateralStream(t, &UnilateralDataHandler{
+			Fetch: func(data *imap.FetchMessageData) { updates <- data },
+		}, response); err != nil {
+			t.Fatalf("NOOP after unsolicited FETCH = %v", err)
+		}
+		select {
+		case data := <-updates:
+			check(t, data)
+		default:
+			t.Fatal("did not receive unsolicited FETCH")
+		}
+	})
+}
+
 func TestFetchObjectIDSaveDatePreview(t *testing.T) {
 	c, _ := scriptedServer(t,
 		`* 1 FETCH (EMAILID (M6d99ac3275bb4e) THREADID NIL SAVEDATE "01-Aug-2026 04:59:56 +0000" PREVIEW "hello")`+"\r\n$TAG OK done\r\n",
