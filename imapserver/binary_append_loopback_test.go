@@ -1,6 +1,7 @@
 package imapserver_test
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -35,4 +36,22 @@ func TestBinaryAppendWithNULIsFetchable(t *testing.T) {
 		t.Errorf("BINARY = %q, want the original 6 octets as literal8", got)
 	}
 	sweepWant(t, w.cmd("N", "NOOP"), "OK")
+}
+
+func TestMemoryPreviewOfBinaryAppend(t *testing.T) {
+	w := openNULWire(t, r4Memory())
+	raw := "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=example\r\n\r\n" +
+		"pre\x00amble\r\n" +
+		"--example\r\nContent-Type: text/plain\r\nContent-Disposition: attachment\r\n\r\nSkip me\r\n" +
+		"--example\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n" +
+		"Hello=00   world\r\n--example--\r\n"
+	w.cmd("A", fmt.Sprintf("APPEND INBOX ~{%d+}\r\n%s", len(raw), raw))
+	w.cmd("S", "SELECT INBOX")
+	got := w.cmd("F", "FETCH 1 (PREVIEW FLAGS)")
+	requireContains(t, got, "PREVIEW \"Hello world\"")
+	requireContains(t, got, "FLAGS (")
+	if strings.Contains(got, "\\Seen") {
+		t.Fatalf("PREVIEW set \\Seen: %q", got)
+	}
+	w.cmd("N", "NOOP")
 }
