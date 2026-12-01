@@ -8,7 +8,6 @@ import (
 	"io"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/kiliant/go-imap"
@@ -210,24 +209,6 @@ func emailID(msg *message) string {
 // UIDVALIDITY, which this backend already never reuses.
 func mailboxID(m *mailbox) string {
 	return "B" + strconv.FormatUint(uint64(m.uidValidity), 16)
-}
-
-// previewOf returns a short textual preview of a message.
-//
-// RFC 8970 section 4 leaves the algorithm to the server and only requires that
-// the result be short and derived from the text the user would read. This takes
-// the leading run of the body, which is what a mail client shows in a list.
-func previewOf(msg *message) string {
-	const previewLimit = 200
-	body := msg.raw
-	if at := bytes.Index(body, []byte("\r\n\r\n")); at >= 0 {
-		body = body[at+4:]
-	}
-	preview := strings.Join(strings.Fields(string(body)), " ")
-	if len(preview) > previewLimit {
-		preview = preview[:previewLimit]
-	}
-	return preview
 }
 
 // Replace implements [imapserver.ReplaceMailbox].

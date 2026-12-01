@@ -480,7 +480,10 @@ func fetchMessageData(ctx context.Context, msg *message, seqNum imap.SeqNum, ite
 	for _, item := range items {
 		switch item := item.(type) {
 		case *imap.FetchItemPreview:
-			preview := previewOf(msg)
+			preview, err := previewOf(ctx, msg.analysis)
+			if err != nil {
+				return nil, false, err
+			}
 			data.Items["PREVIEW"] = append(data.Items["PREVIEW"], &imap.FetchDataPreview{Text: &preview})
 		case imap.FetchItemKeyword:
 			key := imap.FetchDataKey(strings.ToUpper(string(item)))
