@@ -45,6 +45,7 @@ func FuzzReadSyncFetch(f *testing.F) {
 	f.Add(" (MODSEQ (9223372036854775808))\r\n")
 	f.Add(" (UID 0)\r\n")
 	f.Add(" (X-THING {4}\r\nabcd)\r\n")
+	f.Add(" (X-GM-LABELS (\\Inbox \\Sent Important \"Muy Importante\") UID 4)\r\n")
 	f.Add(" (BODY[HEADER] {2}\r\nhi)\r\n")
 	f.Add(" (FLAGS ()\r\n")
 	f.Add(" ()\r\n")
