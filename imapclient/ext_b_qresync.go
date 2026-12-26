@@ -129,8 +129,9 @@ type SyncMailboxStatus struct {
 
 	// Fetched holds the untagged FETCH responses received while selecting, in
 	// wire order: the flag changes that happened since the anchor. Each
-	// carries a UID and a MODSEQ. RFC 7162 section 3.2.6 requires the server
-	// to send every VANISHED response before any of these.
+	// carries a UID and a MODSEQ. After ENABLE UIDONLY (RFC 9586) these are
+	// UIDFETCH responses, and SeqNum is zero. RFC 7162 section 3.2.6 requires
+	// the server to send every VANISHED response before any of these.
 	Fetched []*imap.FetchMessageData
 
 	_ struct{}
@@ -349,7 +350,7 @@ func syncSelectCollector(data *SyncMailboxStatus, base commandCollector, untagge
 			data.Vanished = append(data.Vanished, vanished)
 			return true, nil
 		}
-		if resp.hasNum && resp.name == "FETCH" {
+		if resp.isFetch() {
 			if err := countUntaggedResponse(untagged, limit, name); err != nil {
 				return true, err
 			}

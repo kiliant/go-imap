@@ -210,6 +210,46 @@ func TestFetchResponseRoundTrip(t *testing.T) {
 	assertReaderValue(t, got.Items["X-FUTURE"][0].(*imap.FetchDataRaw).Reader, "(one two)")
 }
 
+// A UIDFETCH response names its message by UID and carries no sequence number.
+// The reader restores the UID item the writer may leave out.
+func TestUIDFetchResponseRoundTrip(t *testing.T) {
+	for name, items := range map[string]map[imap.FetchDataKey][]imap.FetchData{
+		"without UID item": {"FLAGS": {imap.FetchDataFlags{imap.FlagSeen}}},
+		"with UID item":    {"FLAGS": {imap.FetchDataFlags{imap.FlagSeen}}, "UID": {imap.FetchDataUID(25996)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			enc := imapwire.NewEncoder(&buf, &imapwire.EncoderOptions{ServerResponse: true})
+			if err := WriteUIDFetchResponse(enc, 25996, &imap.FetchMessageData{SeqNum: 3, Items: items}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := enc.Flush(); err != nil {
+				t.Fatal(err)
+			}
+			dec := imapwire.NewDecoder(bytes.NewReader(buf.Bytes()), nil)
+			kind, _, err := dec.BeginResponse()
+			if err != nil || kind != imapwire.ResponseUntagged || !dec.ExpectSP() {
+				t.Fatalf("framing: %v, %v", err, dec.Err())
+			}
+			var uid uint32
+			var name string
+			if !dec.ExpectNumber(&uid) || !dec.ExpectSP() || !dec.ExpectAtom(&name) || name != "UIDFETCH" {
+				t.Fatal(dec.Err())
+			}
+			var got []*imap.FetchMessageData
+			if err := ReadUIDFetchResponse(dec, imap.UID(uid), nil, func(data *imap.FetchMessageData) { got = append(got, data) }); err != nil {
+				t.Fatalf("decode %q: %v", buf.Bytes(), err)
+			}
+			if len(got) != 1 || got[0].SeqNum != 0 || len(got[0].Items) != 2 {
+				t.Fatalf("response = %#v", got)
+			}
+			if values := got[0].Items["UID"]; len(values) != 1 || values[0] != imap.FetchDataUID(25996) {
+				t.Fatalf("UID = %#v", values)
+			}
+		})
+	}
+}
+
 func TestFetchResponseRejectsKeyInjection(t *testing.T) {
 	data := &imap.FetchMessageData{SeqNum: 1, Items: map[imap.FetchDataKey][]imap.FetchData{
 		"UID) * BYE forged": {imap.FetchDataUID(1)},

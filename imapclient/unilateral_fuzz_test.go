@@ -26,6 +26,8 @@ func FuzzUnilateralStream(f *testing.F) {
 		"* 3 EXISTS\r\n* 1 EXPUNGE\r\n* 2 FETCH (FLAGS (\\Seen))\r\n",
 		"* 1 FETCH (BODY[HEADER.FIELDS (Subject)] {19}\r\nSubject: pushed\r\n\r\n UID 1)\r\n",
 		"* 2 FETCH (UID 7 MODSEQ (12) BINARY[1] ~{3}\r\na\x00b RFC822.SIZE 3)\r\n",
+		"* 42 UIDFETCH (FLAGS (\\Seen))\r\n* 7 UIDFETCH (BODY[] {2}\r\nhi UID 7)\r\n",
+		"* 42 UIDFETCH (UID 41)\r\n",
 		"* VANISHED (EARLIER) 1:3\r\n",
 		"* STATUS\r\n* LIST\r\n* OK [\r\n",
 		"* METADATA INBOX /shared/comment /private/comment\r\n",

@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/kiliant/go-imap"
+	"github.com/kiliant/go-imap/internal/imapcodec"
 	"github.com/kiliant/go-imap/internal/imapwire"
 )
 
@@ -258,7 +259,7 @@ func parseObjectID(args string) (string, error) {
 	return id, nil
 }
 
-// readSyncFetch parses an untagged FETCH response into memory.
+// readSyncFetch parses an untagged FETCH or UIDFETCH response into memory.
 //
 // It is deliberately not [readFetchResponse]: that one streams body sections
 // and blocks until the caller has drained them, which is right for a FETCH the
@@ -274,7 +275,14 @@ func readSyncFetch(resp *untaggedResponse) (*imap.FetchMessageData, error) {
 	if !dec.ExpectSP() {
 		return nil, dec.Err()
 	}
-	data := &imap.FetchMessageData{SeqNum: imap.SeqNum(resp.number), Items: make(map[imap.FetchDataKey][]imap.FetchData)}
+	data := &imap.FetchMessageData{Items: make(map[imap.FetchDataKey][]imap.FetchData)}
+	if resp.name == "UIDFETCH" {
+		if resp.number == 0 {
+			return nil, fmt.Errorf("UIDFETCH response has UID 0")
+		}
+	} else {
+		data.SeqNum = imap.SeqNum(resp.number)
+	}
 	err := dec.ExpectList(func() error {
 		var key string
 		if !dec.ExpectFetchItemName(&key) {
@@ -331,6 +339,11 @@ func readSyncFetch(resp *untaggedResponse) (*imap.FetchMessageData, error) {
 	}
 	if !dec.ExpectCRLF() {
 		return nil, dec.Err()
+	}
+	if resp.name == "UIDFETCH" {
+		if err := imapcodec.EnsureFetchUID(data, imap.UID(resp.number)); err != nil {
+			return nil, err
+		}
 	}
 	return data, nil
 }

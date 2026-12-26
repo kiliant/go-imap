@@ -209,16 +209,17 @@ type PartialFetchOptions struct {
 // fetch-modifier production; prefer [Client.FetchUIDPartial] when paging a
 // UID set of unknown size.
 func (c *Client) FetchPartial(set imap.SeqSet, options *PartialFetchOptions, items ...imap.FetchItem) *FetchCommand {
-	return c.fetchPartial("FETCH", set.String(), func(n imap.SeqNum) bool { return set.Contains(n) }, options, items)
+	return c.fetchPartial("FETCH", set.String(), claimSeqFetch(set), options, items)
 }
 
 // FetchUIDPartial issues UID FETCH with the PARTIAL modifier. RFC 9394
-// section 3.3.
+// section 3.3. After ENABLE UIDONLY, SeqNum is zero and the UID is always in
+// the returned data, as for [Client.FetchUID].
 func (c *Client) FetchUIDPartial(set imap.UIDSet, options *PartialFetchOptions, items ...imap.FetchItem) *FetchCommand {
-	return c.fetchPartial("UID FETCH", set.String(), func(imap.SeqNum) bool { return true }, options, items)
+	return c.fetchPartial("UID FETCH", set.String(), claimUIDFetch(set), options, items)
 }
 
-func (c *Client) fetchPartial(name, set string, matches func(imap.SeqNum) bool, options *PartialFetchOptions, items []imap.FetchItem) *FetchCommand {
+func (c *Client) fetchPartial(name, set string, claims fetchClaim, options *PartialFetchOptions, items []imap.FetchItem) *FetchCommand {
 	fc := &FetchCommand{responses: make(chan *imap.FetchMessageData), stop: make(chan struct{})}
 	fail := func(err error) *FetchCommand {
 		fc.Command = failedCommand(name, err)
@@ -249,7 +250,7 @@ func (c *Client) fetchPartial(name, set string, matches func(imap.SeqNum) bool, 
 		writePartialRange(enc, rng)
 		enc.Special(')')
 	}, func(resp *untaggedResponse) (bool, error) {
-		if !resp.hasNum || resp.name != "FETCH" || !matches(imap.SeqNum(resp.number)) {
+		if !claims(resp) {
 			return false, nil
 		}
 		return true, readFetchResponse(resp, fc.deliver)

@@ -36,6 +36,25 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
   receives it. (#194)
 - `CodeMessageLimit` names the MESSAGELIMIT response code. (#194)
 
+#### Fixed
+
+- **imapclient:** after ENABLE UIDONLY (RFC 9586), message data arrives.
+  A server then sends UIDFETCH responses in place of FETCH, and the client
+  discarded them: `FetchUID`, `FetchUIDSync` and `FetchUIDPartial` ended
+  without data or an error, `SyncMailboxStatus.Fetched` stayed empty, and flag
+  changes never reached `UnilateralDataHandler.Fetch`. All of these now receive
+  them. `FetchMessageData.SeqNum` is zero in such data, and `Items` always
+  holds the UID, even if it was not requested. A UIDFETCH for a UID outside a
+  command's set goes to `UnilateralDataHandler.Fetch`, not to the command.
+  `SortUID` with `SortOptions.AllowClientFallback` returned an empty order
+  without an error in this mode, and `FetchBinaryUID` and `FetchBinarySizeUID`
+  returned an error; they work now. No exported signature changes. Updated
+  documentation: `imap.FetchMessageData`, `FetchCommand`, `FetchUID`,
+  `FetchUIDSync`, `FetchUIDPartial`, `SyncMailboxStatus.Fetched`,
+  `StoreOptions.Silent`, `SyncStoreOptions.Silent`,
+  `NotifyFilter.MessageNewFetchItems`, `UnilateralDataHandler.Fetch`,
+  `UnilateralDataHandler.Vanished` and `Client.UIDOnlyEnabled`. (#229)
+
 ### Server module — `github.com/kiliant/go-imap/imapserver`
 
 #### Added
@@ -56,6 +75,15 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
 - **backendtest:** the new `command-limits-are-answerable` case calls
   `CommandLimits` on a session that implements `CommandLimitSession`, and fails
   if it returns an error. (#194)
+
+## [imapserver/v1.3.2] - 2026-12-26
+
+### Server module — `github.com/kiliant/go-imap/imapserver`
+
+It requires root `v1.3.2`, which it matches. No exported symbol changes.
+
+#### Added
+
 - **backendtest:** when a backend witnesses SEARCH=FUZZY, the `search`
   group's new `fuzzy-relevancy` case calls `Search` with
   `SearchOptions.ReturnRelevancy` set. Scores are optional, so a nil or empty

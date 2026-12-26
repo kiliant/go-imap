@@ -77,7 +77,7 @@ func (cmd *SyncFetchCommand) addVanished(v VanishedData) {
 // CHANGEDSINCE modifier. The VANISHED modifier is not legal on the
 // sequence-number form; use [Client.FetchUIDSync] for it.
 func (c *Client) FetchSync(set imap.SeqSet, options *SyncFetchOptions, items ...imap.FetchItem) *SyncFetchCommand {
-	return c.fetchSync("FETCH", set.String(), func(n imap.SeqNum) bool { return set.Contains(n) }, options, items)
+	return c.fetchSync("FETCH", set.String(), claimSeqFetch(set), options, items)
 }
 
 // FetchUIDSync issues UID FETCH with the CONDSTORE CHANGEDSINCE and QRESYNC
@@ -86,12 +86,14 @@ func (c *Client) FetchSync(set imap.SeqSet, options *SyncFetchOptions, items ...
 // happened since a known mod-sequence.
 //
 // FETCH responses still carry the server's sequence number; include
-// [imap.FetchItemUID] when the UID is needed in the returned data.
+// [imap.FetchItemUID] when the UID is needed in the returned data. After ENABLE
+// UIDONLY, SeqNum is zero and the UID is always there, as for
+// [Client.FetchUID].
 func (c *Client) FetchUIDSync(set imap.UIDSet, options *SyncFetchOptions, items ...imap.FetchItem) *SyncFetchCommand {
-	return c.fetchSync("UID FETCH", set.String(), func(imap.SeqNum) bool { return true }, options, items)
+	return c.fetchSync("UID FETCH", set.String(), claimUIDFetch(set), options, items)
 }
 
-func (c *Client) fetchSync(name, set string, matches func(imap.SeqNum) bool, options *SyncFetchOptions, items []imap.FetchItem) *SyncFetchCommand {
+func (c *Client) fetchSync(name, set string, claims fetchClaim, options *SyncFetchOptions, items []imap.FetchItem) *SyncFetchCommand {
 	o := SyncFetchOptions{}
 	if options != nil {
 		o = *options
@@ -162,7 +164,7 @@ func (c *Client) fetchSync(name, set string, matches func(imap.SeqNum) bool, opt
 			result.addVanished(vanished)
 			return true, nil
 		}
-		if !resp.hasNum || resp.name != "FETCH" || !matches(imap.SeqNum(resp.number)) {
+		if !claims(resp) {
 			return false, nil
 		}
 		return true, readFetchResponse(resp, fc.deliver)
@@ -191,7 +193,8 @@ type SyncStoreOptions struct {
 	// Silent requests the .SILENT form. Note that RFC 7162 section 3.1.3
 	// requires the server to send an untagged FETCH carrying MODSEQ for every
 	// message the conditional store did change, even with .SILENT, so that the
-	// client's cached mod-sequences stay correct.
+	// client's cached mod-sequences stay correct. After ENABLE UIDONLY it is a
+	// UIDFETCH.
 	Silent bool
 
 	// UnchangedSince makes the store conditional: a message is only modified
