@@ -134,7 +134,11 @@ func writeSearchResponse(c *conn, command *queuedCommand, args *searchArgs, uids
 	if args.extended {
 		saveSearchResult(c, args, uids)
 		// CONTEXT registers the result so later changes to it are reported.
-		if tag, ok := searchContextTag(command, args.returnOptions); ok {
+		if tag, ok := searchContextTag(command, args.returnOptions); ok && args.limited != nil {
+			// The result leaves out messages, so a context for it would report
+			// changes against a list the client never got (RFC 5267 section 4.3).
+			writeNoUpdate(c, tag, "the search reached the message limit")
+		} else if ok {
 			registerSearchContext(c, tag, uids, commandUsesUIDs(command), args)
 		}
 		return writeESearchResponse(c, command, args, numbers)

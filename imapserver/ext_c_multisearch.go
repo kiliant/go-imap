@@ -44,7 +44,8 @@ import (
 // The criteria carry the same guarantee as [SearchQuery.Criteria], at every
 // nesting depth: no [imap.SearchFilter] reaches the backend, because the
 // framework substitutes it for the criteria it names first, and no
-// [imap.SearchSeqNum] or [imap.SearchSavedResult] reaches it either.
+// [imap.SearchSeqNum] or [imap.SearchSavedResult] reaches it either. An
+// [imap.SearchUIDBound] arrives as the equivalent [imap.SearchUID].
 // When the selection is the only source — no IN clause, or "selected" alone,
 // which RFC 7377 section 2.2 makes equivalent — sequence numbers and saved
 // results are resolved to UIDs; with any other source those keys are refused.
@@ -306,6 +307,8 @@ func handleMultiSearch(ctx context.Context, c *conn, command *queuedCommand) err
 	}
 	if selectedIsTheSource {
 		criteria = normalizeSearchCriteria(criteria, c.state.selected.uids, c.state.selected.savedSearch)
+	} else {
+		criteria = resolveUIDBounds(criteria)
 	}
 	wantRelevancy := requested[searchReturnRelevancy]
 	results, err := session.MultiSearch(ctx, mailboxes, criteria, &MultiSearchOptions{Charset: args.charset, ReturnRelevancy: wantRelevancy})

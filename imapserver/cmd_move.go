@@ -31,9 +31,15 @@ func handleMove(ctx context.Context, c *conn, command *queuedCommand) error {
 	if err := c.drainUpdatesAllowingRemovals(updateAccounting{}); err != nil {
 		return err
 	}
-	uids, _, err := resolveMessageSet(c.state.selected, args.set, commandUsesUIDs(command))
+	uids, ordered, err := resolveMessageSet(c.state.selected, args.set, commandUsesUIDs(command))
 	if err != nil {
 		return c.writeBad(command.tag, "invalid MOVE message set")
+	}
+	// RFC 9738 section 3.1 lets a limited MOVE process a part of its messages.
+	// The backend still moves that part atomically.
+	ordered, limited := c.limitMessages(ctx, ordered)
+	if limited != nil {
+		uids = imap.UIDSetNum(ordered...)
 	}
 	data, err := mover.Move(ctx, uids, args.destination, &MoveOptions{MutationOptions: MutationOptions{Origin: origin}})
 	if err != nil {
@@ -49,5 +55,5 @@ func handleMove(ctx context.Context, c *conn, command *queuedCommand) error {
 	if err := c.drainUpdatesAllowingRemovals(updateAccounting{origin: origin}); err != nil {
 		return err
 	}
-	return writeRemovalCompletion(c, command, clock)
+	return writeRemovalCompletion(c, command, limited, clock)
 }

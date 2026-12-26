@@ -818,7 +818,7 @@ func (c *conn) handleLiteralRequest(request literalRequest) {
 }
 
 func (c *conn) writeGreeting() error {
-	capabilities := connCapabilities(c)
+	capabilities := capabilityTokens(&c.state, connCapabilities(c))
 	c.encoder.BeginResponse(imapwire.ResponseUntagged, "").RespCond(imapwire.RespCond{
 		Status: "OK",
 		Text: imapwire.RespText{

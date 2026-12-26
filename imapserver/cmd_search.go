@@ -24,6 +24,9 @@ type searchArgs struct {
 	// relevancy holds one RELEVANCY score per result message, in result order,
 	// when the option was requested. See ext_c_relevancy.go.
 	relevancy []uint8
+	// limited says that a message limit cut the search short.
+	// See ext_d_messagelimit.go.
+	limited *messageLimitHit
 }
 
 func parseSearch(decoder *imapwire.Decoder) (any, int64, error) {
@@ -111,7 +114,10 @@ func handleSearch(ctx context.Context, c *conn, command *queuedCommand) error {
 		return writeCondStoreUseError(c, command.tag, command.name, err)
 	}
 	query := newSearchQuery(criteria, c.state.selected.uids, c.state.selected.savedSearch)
-	args.criteria = query.Criteria()
+	args.criteria, args.limited = c.limitSearch(ctx, query.Criteria())
+	if args.limited != nil {
+		query = &SearchQuery{criteria: args.criteria}
+	}
 	wantRelevancy := slices.Contains(args.returnOptions, searchReturnRelevancy)
 	result, err := c.state.selected.mailbox.Search(ctx, query, &SearchOptions{Charset: args.charset, ReturnRelevancy: wantRelevancy})
 	if err != nil {
@@ -164,7 +170,7 @@ func handleSearch(ctx context.Context, c *conn, command *queuedCommand) error {
 	if err := c.drainBeforeCompletion(command, updateAccounting{}); err != nil {
 		return err
 	}
-	if err := c.writeTagged(command.tag, "OK", command.name+" completed"); err != nil {
+	if err := writeLimitedCompletion(c, command, args.limited, "", ""); err != nil {
 		return err
 	}
 	return c.drainUpdates(updateAccounting{})

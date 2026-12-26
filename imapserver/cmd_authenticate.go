@@ -187,6 +187,7 @@ func authenticateBackend(ctx context.Context, c *conn, tag string, credentials *
 		}
 		return writeTaggedCondition(c, tag, "NO", imap.CodeServerBug, "", "authentication state transition failed")
 	}
+	resolveCommandLimits(ctx, c)
 	return c.writeTagged(tag, "OK", "authentication completed")
 }
 

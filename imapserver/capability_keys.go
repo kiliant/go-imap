@@ -183,6 +183,11 @@ var searchObjectIDGates = map[imap.SearchObjectIDKey]keyGate{
 	imap.SearchObjectIDKeyThread: requiresToken("OBJECTID"),
 }
 
+var searchUIDBoundGates = map[imap.SearchUIDBoundKey]keyGate{
+	imap.SearchUIDBoundKeyAfter:  requiresToken("MESSAGELIMIT"),
+	imap.SearchUIDBoundKeyBefore: requiresToken("MESSAGELIMIT"),
+}
+
 var searchModSeqMetadata = map[imap.SearchModSeqMetadata]bool{
 	imap.SearchModSeqMetadataPrivate: true,
 	imap.SearchModSeqMetadataShared:  true,
@@ -234,6 +239,9 @@ func criterionCapability(criterion imap.SearchCriteria) (keyGate, bool) {
 		return gate, ok
 	case imap.SearchObjectID:
 		gate, ok := searchObjectIDGates[criterion.Key]
+		return gate, ok
+	case imap.SearchUIDBound:
+		gate, ok := searchUIDBoundGates[criterion.Key]
 		return gate, ok
 	case imap.SearchFuzzy:
 		return requiresToken("SEARCH=FUZZY"), true
@@ -375,6 +383,8 @@ func describeCriterion(criterion imap.SearchCriteria) string {
 	case imap.SearchWithin:
 		return string(criterion.Key)
 	case imap.SearchObjectID:
+		return string(criterion.Key)
+	case imap.SearchUIDBound:
 		return string(criterion.Key)
 	case imap.SearchModSeq:
 		return "MODSEQ"

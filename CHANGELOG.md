@@ -23,10 +23,39 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
 
 ## [Unreleased]
 
+### Root module — `github.com/kiliant/go-imap`
+
+#### Added
+
+- `SearchUIDBound` carries the search keys UIDAFTER and UIDBEFORE of RFC 9738
+  (MESSAGELIMIT). Its `Key` is one of the new `SearchUIDBoundKey` constants
+  `SearchUIDBoundKeyAfter` and `SearchUIDBoundKeyBefore`. Send the keys only to
+  a server that advertises MESSAGELIMIT. Code that switches over an
+  `imap.SearchCriteria` it did not build can meet the new type, as the
+  `SearchCriteria` documentation describes. An `imapserver` backend never
+  receives it. (#194)
+- `CodeMessageLimit` names the MESSAGELIMIT response code. (#194)
+
 ### Server module — `github.com/kiliant/go-imap/imapserver`
 
 #### Added
 
+- RFC 9738 message limits. A session that implements the new optional
+  interface `CommandLimitSession` reports a `CommandLimits`, and the framework
+  advertises `MESSAGELIMIT=<n>`, or `SAVELIMIT=<n>` when `MessagesSaveOnly` is
+  set, and enforces it. The new `CommandLimitsOptions` configures the query.
+  FETCH, STORE, SEARCH, MOVE and UID EXPUNGE process the messages with the
+  highest UIDs and complete with the MESSAGELIMIT response code. COPY, APPEND,
+  UID FETCH with PARTIAL, and THREAD in a mailbox over the limit are refused
+  with it. SORT and MULTISEARCH are not limited. `CommandLimitSession`
+  documents what that means for a backend. The memory and Maildir backends set
+  no limit, and a backend without the interface is not affected. (#194)
+- The search keys UIDAFTER and UIDBEFORE are accepted while MESSAGELIMIT is
+  advertised. A backend receives them as an `imap.SearchUID`, and
+  `NewSearchQuery` rewrites them in the same way. (#194)
+- **backendtest:** the new `command-limits-are-answerable` case calls
+  `CommandLimits` on a session that implements `CommandLimitSession`, and fails
+  if it returns an error. (#194)
 - **backendtest:** when a backend witnesses SEARCH=FUZZY, the `search`
   group's new `fuzzy-relevancy` case calls `Search` with
   `SearchOptions.ReturnRelevancy` set. Scores are optional, so a nil or empty

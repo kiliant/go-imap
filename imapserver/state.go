@@ -65,6 +65,8 @@ type sessionState struct {
 	compressed bool
 	session    Session
 	selected   *selectedState
+	// limits are the session's RFC 9738 limits. See ext_d_messagelimit.go.
+	limits CommandLimits
 }
 
 func newSessionState(tlsActive bool) sessionState {
@@ -128,6 +130,7 @@ func (s *sessionState) unauthenticate() {
 	}
 	s.session = nil
 	s.selected = nil
+	s.limits = CommandLimits{}
 	s.state = stateNotAuthenticated
 	s.revision = revisionIMAP4rev1
 	s.enabled = make(map[string]bool)

@@ -381,6 +381,7 @@ type MoveMailbox interface {
 //	LIST-MYRIGHTS | gate | ACLSession | AS | Supply MYRIGHTS for each listed mailbox; requires ACL.
 //	LOGIN-REFERRALS | gate | CapabilitySupport | N | Support login referral response codes.
 //	MAILBOX-REFERRALS | gate | CapabilitySupport | AS | Support mailbox referral response codes.
+//	MESSAGELIMIT | gate | CommandLimitSession | AS | Report a limit for the messages one command processes; the framework enforces it.
 //	METADATA | gate | MetadataSession | AS | Get and set mailbox and server metadata with depth/size semantics.
 //	METADATA-SERVER | gate | MetadataSession | AS | Get and set server-scope metadata.
 //	MOVE | gate | CapabilitySupport + MoveMailbox | AS | Provide atomic MOVE with the selected mailbox interface.
@@ -400,6 +401,7 @@ type MoveMailbox interface {
 //	REPLACE | gate | CapabilitySupport + ReplaceMailbox | AS | Provide atomic selected-message replacement into the destination mailbox.
 //	SASL-IR | gate | Backend | N | Have an authentication backend; framework handles initial-response syntax.
 //	SAVEDATE | gate | CapabilitySupport | AS | Return save dates and evaluate saved-date SEARCH criteria.
+//	SAVELIMIT | gate | CommandLimitSession | AS | Report a limit for COPY and APPEND only; the framework enforces it.
 //	SEARCH=FUZZY | gate | CapabilitySupport | AS | Evaluate FUZZY criteria using the supported matching policy; RELEVANCY scores are optional.
 //	SORT | gate | CapabilitySupport + SortMailbox | AS | Evaluate SORT keys on the selected mailbox.
 //	SORT=DISPLAY | gate | CapabilitySupport + SortMailbox | AS | Evaluate DISPLAYFROM/DISPLAYTO sorting; requires SORT.
@@ -955,7 +957,7 @@ type SearchResult struct {
 
 // SearchQuery is a UID-normalised SEARCH tree. The framework and NewSearchQuery
 // construct values containing no SearchSeqNum, SearchSavedResult or
-// unsubstituted SearchFilter.
+// unsubstituted SearchFilter. SearchUIDBound is rewritten as SearchUID.
 // The framework and backendtest always pass non-nil queries to backends; a
 // backend is not required to accept a nil query or a query's zero value.
 type SearchQuery struct{ criteria imap.SearchCriteria }
@@ -1009,9 +1011,15 @@ func copyBackendSearchCriteria(criteria imap.SearchCriteria, depth int) (imap.Se
 		}
 		return rebuild(copied), nil
 	}
-	if uid, ok := criteria.(imap.SearchUID); ok {
-		uid.Set = slices.Clone(uid.Set)
-		return uid, nil
+	switch criteria := criteria.(type) {
+	case imap.SearchUID:
+		criteria.Set = slices.Clone(criteria.Set)
+		return criteria, nil
+	case imap.SearchUIDBound:
+		if criteria.UID == 0 {
+			return nil, fmt.Errorf("imapserver: %s requires a UID other than zero", describeCriterion(criteria))
+		}
+		return resolveUIDBound(criteria), nil
 	}
 	return criteria, nil
 }
@@ -1077,6 +1085,8 @@ func normalizeSearchCriteria(criteria imap.SearchCriteria, uids []imap.UID, save
 			return imap.SearchNot{Criteria: imap.SearchAll}
 		}
 		return imap.SearchUID{Set: slices.Clone(saved)}
+	case imap.SearchUIDBound:
+		return resolveUIDBound(criteria)
 	case imap.SearchUID:
 		// A UID wildcard denotes the highest UID in this selected view,
 		// including reversed ranges such as UIDNEXT:*. Resolve it before
@@ -1136,7 +1146,8 @@ func searchSeqSetContains(set imap.SeqSet, seqNum, maximum imap.SeqNum) bool {
 // [imap.SearchFilter], which is substituted for the criteria it names.
 // [imap.SearchSavedResult] is replaced with the saved UID set, or
 // [imap.SearchNot]{Criteria: imap.SearchAll} when the result is unset or empty.
-// All three guarantees hold at every nesting depth,
+// [imap.SearchUIDBound] is rewritten as the equivalent [imap.SearchUID].
+// All four guarantees hold at every nesting depth,
 // including inside [imap.SearchNot], [imap.SearchOr] and [imap.SearchFuzzy].
 // A backend never has to handle these keys, allowing the root package to grow
 // new [imap.SearchCriteria]
