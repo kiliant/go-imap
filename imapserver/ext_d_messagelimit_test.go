@@ -117,6 +117,19 @@ func TestResolveUIDBound(t *testing.T) {
 			t.Errorf("%s %d = %#v, want UID %s", test.key, test.uid, got, test.want)
 		}
 	}
+}
+
+// TestEveryUIDBoundKeyIsRewritten catches a key that has a gate but no case in
+// resolveUIDBound. Such a key would be accepted and match nothing.
+func TestEveryUIDBoundKeyIsRewritten(t *testing.T) {
+	for key := range searchUIDBoundGates {
+		if _, ok := resolveUIDBound(imap.SearchUIDBound{Key: key, UID: 7}).(imap.SearchUID); !ok {
+			t.Errorf("%s has no rewrite in resolveUIDBound", key)
+		}
+	}
+}
+
+func TestNewSearchQueryResolvesUIDBounds(t *testing.T) {
 	for _, uid := range []imap.UID{0, 7} {
 		query, err := NewSearchQuery(imap.SearchUIDBound{Key: imap.SearchUIDBoundKeyAfter, UID: uid}, nil)
 		if (err == nil) != (uid != 0) {

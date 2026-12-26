@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kiliant/go-imap"
 	"github.com/kiliant/go-imap/imapserver"
@@ -57,7 +60,10 @@ func (s *limitSession) CommandLimits(context.Context, *imapserver.CommandLimitsO
 }
 
 // Filter returns the new key itself, as a backend's stored filter may.
-func (s *limitSession) Filter(context.Context, string, *imapserver.FilterOptions) (imap.SearchCriteria, error) {
+func (s *limitSession) Filter(_ context.Context, name string, _ *imapserver.FilterOptions) (imap.SearchCriteria, error) {
+	if name == "early" {
+		return imap.SearchFuzzy{Criteria: imap.SearchUIDBound{Key: imap.SearchUIDBoundKeyBefore, UID: 5}}, nil
+	}
 	return imap.SearchUIDBound{Key: imap.SearchUIDBoundKeyAfter, UID: 8}, nil
 }
 
@@ -252,16 +258,31 @@ func TestMessageLimitCapability(t *testing.T) {
 }
 
 func TestMessageLimitQueryFailure(t *testing.T) {
-	events := make(chan *imapserver.ServerEvent, 1)
-	b := &limitBackend{limits: messageLimit(3).limits, err: errors.New("limits unavailable")}
-	w := limitOpen(t, b, &imapserver.Options{AllowInsecureAuth: true, OnError: func(_ context.Context, event *imapserver.ServerEvent) { events <- event }})
-	if lines := w.cmd("C", "CAPABILITY"); r4Has(lines, "MESSAGELIMIT|SAVELIMIT") {
-		t.Errorf("advertised a limit after a failed query: %q", lines)
+	for name, err := range map[string]error{
+		"plain":    errors.New("limits unavailable"),
+		"protocol": &imap.Error{Type: imap.ErrorTypeNo, Code: imap.CodeUnavailable, Text: "limits unavailable"},
+		"no code":  &imap.Error{Type: imap.ErrorTypeNo, Text: "limits unavailable"},
+		"canceled": context.Canceled,
+		"timeout":  context.DeadlineExceeded,
+	} {
+		t.Run(name, func(t *testing.T) {
+			events := make(chan *imapserver.ServerEvent, 1)
+			b := &limitBackend{limits: messageLimit(3).limits, err: err}
+			w := limitOpen(t, b, &imapserver.Options{AllowInsecureAuth: true, OnError: func(_ context.Context, event *imapserver.ServerEvent) { events <- event }})
+			if lines := w.cmd("C", "CAPABILITY"); r4Has(lines, "MESSAGELIMIT|SAVELIMIT") {
+				t.Errorf("advertised a limit after a failed query: %q", lines)
+			}
+			select {
+			case event := <-events:
+				if !errors.Is(event.Err, err) {
+					t.Errorf("reported %v, want %v", event.Err, err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("the failed query was not reported")
+			}
+			limitWant(t, w, "COPY 1:* Target", "T OK [COPYUID ")
+		})
 	}
-	if event := <-events; !errors.Is(event.Err, b.err) {
-		t.Errorf("reported %v, want %v", event.Err, b.err)
-	}
-	limitWant(t, w, "COPY 1:* Target", "T OK [COPYUID ")
 }
 
 func TestMessageLimitFetch(t *testing.T) {
@@ -471,23 +492,58 @@ func TestMessageLimitKeepsVanishedComplete(t *testing.T) {
 func TestUIDBoundKeysNeverReachTheBackend(t *testing.T) {
 	b := messageLimit(50)
 	w := limitOpen(t, b, nil)
-	for command, want := range map[string]string{
-		"UID SEARCH UIDAFTER 8":                       "* SEARCH 9 10",
-		"UID SEARCH UIDAFTER 10":                      "* SEARCH",
-		"UID SEARCH UIDAFTER 4294967295":              "* SEARCH",
-		"UID SEARCH UIDBEFORE 5":                      "* SEARCH 3 4",
-		"UID SEARCH UIDBEFORE 1":                      "* SEARCH",
-		"UID SEARCH NOT UIDAFTER 4":                   "* SEARCH 3 4",
-		"UID SEARCH OR UIDBEFORE 4 FUZZY UIDAFTER 9":  "* SEARCH 3 10",
-		"UID SEARCH FILTER late":                      "* SEARCH 9 10",
-		"SEARCH UIDAFTER 9":                           "* SEARCH 8",
-		"UID SORT (ARRIVAL) UTF-8 UIDAFTER 9":         "* SORT 10",
-		"UID THREAD ORDEREDSUBJECT UTF-8 UIDAFTER 9":  "* THREAD (10)",
-		"ESEARCH UIDAFTER 9":                          "* ESEARCH (TAG \"T\" MAILBOX INBOX UIDVALIDITY 1) UID ALL 10",
-		"ESEARCH IN (mailboxes INBOX) UIDAFTER 9":     "* ESEARCH (TAG \"T\" MAILBOX INBOX UIDVALIDITY 1) UID ALL 10",
-		"ESEARCH IN (mailboxes INBOX) NOT UIDAFTER 3": "* ESEARCH (TAG \"T\" MAILBOX INBOX UIDVALIDITY 1) UID ALL 3",
+	for keys, want := range map[string][]int{
+		"UIDAFTER 8":                       {9, 10},
+		"UIDAFTER 10":                      nil,
+		"UIDAFTER 4294967295":              nil,
+		"UIDBEFORE 5":                      {3, 4},
+		"UIDBEFORE 1":                      nil,
+		"NOT UIDAFTER 4":                   {3, 4},
+		"NOT UIDBEFORE 9":                  {9, 10},
+		"FUZZY UIDAFTER 9":                 {10},
+		"FUZZY UIDBEFORE 4":                {3},
+		"OR UIDBEFORE 4 UIDAFTER 9":        {3, 10},
+		"UIDAFTER 5 UIDBEFORE 8":           {6, 7},
+		"FILTER late":                      {9, 10},
+		"NOT FILTER late UIDBEFORE 5":      {3, 4},
+		"FILTER early":                     {3, 4},
+		"OR FILTER early NOT UIDBEFORE 10": {3, 4, 10},
 	} {
-		limitWant(t, w, command, want, "T OK ")
+		list, set := "", ""
+		for i, uid := range want {
+			list += fmt.Sprintf(" %d", uid)
+			if i > 0 && want[i-1] == uid-1 {
+				set = strings.TrimSuffix(set, fmt.Sprintf(":%d", uid-1)) + fmt.Sprintf(":%d", uid)
+			} else {
+				set += fmt.Sprintf(",%d", uid)
+			}
+		}
+		limitWant(t, w, "UID SEARCH "+keys, "* SEARCH"+list, "T OK ")
+		limitWant(t, w, "UID SORT (ARRIVAL) UTF-8 "+keys, "* SORT"+list, "T OK ")
+		// How messages are threaded does not matter here, only which ones are.
+		lines := w.cmd("T", "UID THREAD ORDEREDSUBJECT UTF-8 "+keys)
+		var threaded []int
+		for _, number := range regexp.MustCompile(`\d+`).FindAllString(lines[0], -1) {
+			uid, _ := strconv.Atoi(number)
+			threaded = append(threaded, uid)
+		}
+		slices.Sort(threaded)
+		if len(lines) != 2 || !strings.HasPrefix(lines[0], "* THREAD") || !slices.Equal(threaded, want) {
+			t.Errorf("THREAD %s = %q, want UIDs %v", keys, lines, want)
+		}
+		for _, source := range []string{"", "IN (mailboxes INBOX) "} {
+			response := `* ESEARCH (TAG "T" MAILBOX INBOX UIDVALIDITY 1) UID`
+			if set != "" {
+				response += " ALL " + set[1:]
+			}
+			lines := w.cmd("T", "ESEARCH "+source+keys)
+			if len(want) == 0 && len(lines) == 1 && strings.HasPrefix(lines[0], "T OK ") {
+				continue // RFC 7377 section 2.1 lets a mailbox without a match go unmentioned.
+			}
+			if len(lines) != 2 || lines[0] != response || !strings.HasPrefix(lines[1], "T OK ") {
+				t.Errorf("ESEARCH %s%s = %q, want %q", source, keys, lines, response)
+			}
+		}
 	}
 	limitRun(t, w, "S BAD", "SEARCH UIDAFTER 0", "SEARCH UIDAFTER *", "SEARCH UIDBEFORE")
 	if b.bounds != 0 {

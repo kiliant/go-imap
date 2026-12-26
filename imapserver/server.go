@@ -177,7 +177,8 @@ type Options struct {
 	// limits/timeouts, accept/TLS errors and recovered connection panics.
 	// Selection/session cleanup failures are reported even when they are
 	// protocol errors or cancellation, since cleanup cannot refuse a
-	// completed state transition.
+	// completed state transition. The same holds for an error from
+	// [CommandLimitSession], because authentication has already succeeded.
 	// Nil disables diagnostics. Calls run serially on a separate goroutine,
 	// outside server locks, and may overlap ServeConn/Close returning. Close
 	// does not wait for callbacks; they may call Close themselves. The context

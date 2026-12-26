@@ -37,26 +37,33 @@ import (
 // of messages one command processes. A session that implements it and reports a
 // limit makes the framework advertise and enforce MESSAGELIMIT or SAVELIMIT.
 //
-// The framework does all of the enforcement. The backend's methods are called
-// with message sets already within the limit, and with the same obligations as
-// without one. Two consequences concern a backend that sets MESSAGELIMIT:
+// The framework does all of the enforcement, and a backend's obligations are the
+// same as without a limit. For a command that the limit applies to, the set
+// passed to Fetch, Store, Copy, Move or Expunge is within the limit. That is not
+// a bound on every call a backend receives:
 //
-//   - SORT is not limited, so a backend that witnesses it must be able to sort a
-//     mailbox larger than the limit. Withdraw SORT through [CapabilityFilter]
-//     otherwise.
-//   - Before a UID EXPUNGE whose set is larger than the limit, the framework
-//     calls [SelectedMailbox.Search] to find the \Deleted messages in it.
+//   - Calls that the framework makes for another reason are not limited, such as
+//     those for QRESYNC resynchronisation, NOTIFY and flag updates.
+//   - SORT and MULTISEARCH are not limited. A backend that witnesses SORT must
+//     be able to sort a mailbox larger than the limit, and one that implements
+//     [MultiSearchSession] must be able to search one. Withdraw the capability
+//     through [CapabilityFilter] otherwise.
+//   - EXPUNGE and CLOSE are not limited, because RFC 9738 forbids it.
+//
+// Before a UID EXPUNGE whose set is larger than a MESSAGELIMIT, the framework
+// calls [SelectedMailbox.Search] to find the \Deleted messages in it.
 //
 // RFC 9738 section 3 says that a limit should not be lower than 1000. Clients
 // that do not know the extension see only the messages with the highest UIDs in
 // a mailbox larger than a MESSAGELIMIT, so section 4.2 advises caution when
 // introducing one. SAVELIMIT has no such effect.
 type CommandLimitSession interface {
-	// CommandLimits returns the limits of this session. The framework calls it
-	// once, right after authentication, and applies the result until the
-	// session ends. A nil result means no limit.
+	// CommandLimits returns the limits of this session. A nil result means no
+	// limit. The framework calls it after authentication, unless
+	// [CapabilityFilter] withdraws both capabilities. A later release may call
+	// it again during the session; the most recent result applies.
 	//
-	// An error is reported to [Options.OnError] and does not fail the
+	// An error of any kind goes to [Options.OnError] and does not fail the
 	// authentication: the session then has no limit and advertises none.
 	CommandLimits(ctx context.Context, options *CommandLimitsOptions) (*CommandLimits, error)
 }
@@ -130,7 +137,9 @@ func resolveCommandLimits(ctx context.Context, c *conn) {
 	}
 	limits, err := session.CommandLimits(ctx, nil)
 	if err != nil {
-		c.reportBackendError("COMMAND LIMITS", err)
+		// Not reportBackendError: it leaves out errors that a client sees as a
+		// refusal, and nothing tells the client about this one.
+		c.reportCleanupError("COMMAND LIMITS", err)
 		return
 	}
 	if limits != nil {

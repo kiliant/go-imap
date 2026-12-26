@@ -947,9 +947,11 @@ evaluate" rather than exempted.
 UIDAFTER and UIDBEFORE (RFC 9738 section 3.2) name a UID range, so the
 framework rewrites them as `SearchUID` before any backend sees the tree. The
 guarantee is stated in the same three places as for `SearchFilter`.
-`TestUIDBoundKeysNeverReachTheBackend` drives SEARCH, SORT, THREAD and ESEARCH
-with both keys, at the top level, nested, and inside a filter the backend
+`TestUIDBoundKeysNeverReachTheBackend` drives SEARCH, SORT, THREAD, ESEARCH on
+the selection and ESEARCH on named mailboxes. It gives each of them both keys,
+at the top level, under `NOT`, `OR` and `FUZZY`, and inside a filter the backend
 returns. `NewSearchQuery` performs the same rewrite.
+`TestEveryUIDBoundKeyIsRewritten` fails if a key is accepted without a rewrite.
 
 #### The next one
 
@@ -1551,11 +1553,20 @@ per command adds a field to `CommandLimits`. MESSAGELIMIT and SAVELIMIT share
 `Messages`, with `MessagesSaveOnly` to choose between them, because RFC 9738
 section 3 has a server advertise SAVELIMIT instead of MESSAGELIMIT, not both.
 
+**When the framework asks is not promised.** It currently asks once, after
+authentication. The documentation reserves further calls during the session, so
+that a later RFC with limits per mailbox, or limits that change, can add a
+field to `CommandLimitsOptions` and use this method. Promising a single call
+would have made more calls a contract change.
+
+**The limit bounds commands, not backend calls.** Resynchronisation, NOTIFY and
+flag updates make calls of their own, and the documentation of
+`CommandLimitSession` says that these are not limited.
+
 **Frozen with the release that ships it:**
 
-- The framework asks once per authentication and keeps the answer until the
-  session ends. An error is reported to `Options.OnError`, and the session
-  continues without a limit.
+- A lookup error of any kind, including a protocol error or a cancellation,
+  goes to `Options.OnError`, and the session continues without a limit.
 - A limit that is not advertised is not enforced, whether the lookup failed or
   `CapabilityFilter` withdrew the capability.
 - A limited command processes the messages with the highest UIDs. The order in
