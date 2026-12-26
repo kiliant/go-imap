@@ -55,7 +55,7 @@ jobs:
         # deliberate bump. macos stays floating: Apple's images age out fast
         # enough that a pin becomes a dead label sooner than it becomes useful.
         os: [ubuntu-24.04, macos-latest]
-        go: ['1.24.x', '1.26.x']
+        go: ['1.24.x', '1.27.x']
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

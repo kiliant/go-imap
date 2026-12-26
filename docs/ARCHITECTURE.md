@@ -107,9 +107,9 @@ a dependency, so the rule holds without an exception. The generators live in
 `go generate` reaching the network during a build would reintroduce exactly the
 fragility the rule exists to prevent.
 
-The table versions differ on purpose: normalisation tracks the toolchain's
-`unicode.Version` (15.0.0), while the RFC 3454 tables stay frozen at Unicode 3.2
-as that RFC requires. RFC 3454 §7's assigned/unassigned split exists precisely so
+The table versions differ on purpose: normalisation uses a current Unicode
+version (17.0.0), at least as new as `unicode.Version` of every toolchain CI
+tests, while the RFC 3454 tables stay frozen at Unicode 3.2 as that RFC requires. RFC 3454 §7's assigned/unassigned split exists precisely so
 a stringprep profile need not follow new Unicode releases.
 
 The interop harness shells out to `podman` rather than using a container SDK.

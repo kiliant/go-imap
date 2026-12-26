@@ -1,8 +1,14 @@
 // Package unicodenorm implements Unicode Normalization Forms C and KC (NFC,
 // NFKC) using generated tables derived from the Unicode Character Database
-// (UCD), version 15.0.0 (matching the standard library's unicode.Version on
-// the toolchain this package was generated with). It uses only the Go
-// standard library: no external dependencies, no golang.org/x/text.
+// (UCD), version tablesVersion. It uses only the Go standard library: no
+// external dependencies, no golang.org/x/text.
+//
+// The tables may be newer than the toolchain's unicode.Version, and never
+// older, which a test checks. Unicode's stability policy fixes the
+// normalization of every assigned character, so a newer version only adds
+// characters. NFC and NFKC use nothing but the tables and give the same result
+// with every toolchain. [Casemap] also uses unicode.ToTitle, so there a letter
+// newer than the toolchain keeps its case.
 //
 // Both forms follow UAX #15 (Unicode Normalization Forms) and share the
 // same last two steps; they differ only in the decomposition step:

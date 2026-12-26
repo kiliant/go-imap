@@ -4,29 +4,67 @@ import (
 	"bufio"
 	"compress/gzip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"unicode"
 )
 
-// TestUnicodeVersionMatchesTables guards against a silent skew between the
-// Go toolchain's Unicode data and the UCD version tables.go was generated
-// from. If this fails, the Go toolchain has moved to a new Unicode version:
-// internal/unicodenorm/tables.go must be regenerated (see
-// internal/unicodenorm/gen/main.go) against the matching UCD release, and
-// the full conformance suite (TestNFCConformance) re-run and reviewed
-// before the new tables are committed.
-func TestUnicodeVersionMatchesTables(t *testing.T) {
-	const wantVersion = "15.0.0"
-	if unicode.Version != wantVersion {
-		t.Fatalf(
-			"unicode.Version = %q, but internal/unicodenorm/tables.go was generated from UCD %s; "+
-				"the Go toolchain's Unicode version has moved. Regenerate tables.go by running "+
-				"`go run internal/unicodenorm/gen/main.go` against the UCD release matching "+
-				"unicode.Version (%s), then re-run the full conformance suites "+
-				"(TestNFCConformance and TestNFKCConformance) before committing the new tables.",
-			unicode.Version, wantVersion, unicode.Version)
+// TestTablesCoverToolchainUnicode fails when the Go toolchain knows a newer
+// Unicode version than tables.go. The tables then lack that version's new
+// characters. Set ucdVersion in gen/main.go to unicode.Version, run the
+// generator, and replace testdata/NormalizationTest.txt.gz with the same
+// release's file; TestConformanceDataMatchesTables checks the latter.
+//
+// Newer tables than the toolchain's are fine, so one set serves every
+// supported Go version; see the package documentation.
+func TestTablesCoverToolchainUnicode(t *testing.T) {
+	if compareVersions(t, tablesVersion, unicode.Version) < 0 {
+		t.Fatalf("tables.go was generated from UCD %s, but this Go toolchain has Unicode %s: "+
+			"regenerate it with internal/unicodenorm/gen/main.go", tablesVersion, unicode.Version)
+	}
+}
+
+// compareVersions compares two dotted version numbers of three parts.
+func compareVersions(t *testing.T, a, b string) int {
+	t.Helper()
+	parse := func(s string) (v [3]int) {
+		parts := strings.Split(s, ".")
+		if len(parts) != len(v) {
+			t.Fatalf("version %q does not have %d parts", s, len(v))
+		}
+		for i, part := range parts {
+			n, err := strconv.Atoi(part)
+			if err != nil {
+				t.Fatalf("version %q: %v", s, err)
+			}
+			v[i] = n
+		}
+		return v
+	}
+	va, vb := parse(a), parse(b)
+	return slices.Compare(va[:], vb[:])
+}
+
+// TestConformanceDataMatchesTables checks that the conformance tests run
+// against the test file of the release the tables come from.
+func TestConformanceDataMatchesTables(t *testing.T) {
+	f, err := os.Open("testdata/NormalizationTest.txt.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(gz).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "# NormalizationTest-" + tablesVersion + ".txt"; strings.TrimSpace(line) != want {
+		t.Fatalf("testdata starts with %q, want %q", strings.TrimSpace(line), want)
 	}
 }
 
@@ -151,7 +189,7 @@ func parseCodePoints(t *testing.T, field string) string {
 }
 
 // TestNFCConformance runs the official Unicode NormalizationTest.txt suite
-// (version 15.0.0) and checks the NFC invariants documented in the file's
+// (version tablesVersion) and checks the NFC invariants documented in the file's
 // own header:
 //
 //	source; NFC; NFD; NFKC; NFKD
@@ -220,7 +258,7 @@ func TestNFCConformance(t *testing.T) {
 }
 
 // TestNFKCConformance runs the official Unicode NormalizationTest.txt suite
-// (version 15.0.0) and checks the NFKC invariant documented in the file's
+// (version tablesVersion) and checks the NFKC invariant documented in the file's
 // own header:
 //
 //	source; NFC; NFD; NFKC; NFKD
