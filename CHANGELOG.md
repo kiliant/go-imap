@@ -23,6 +23,42 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
 
 ## [Unreleased]
 
+### Server module — `github.com/kiliant/go-imap/imapserver`
+
+#### Added
+
+- **backendtest:** when a backend witnesses SEARCH=FUZZY, the `search`
+  group's new `fuzzy-relevancy` case calls `Search` with
+  `SearchOptions.ReturnRelevancy` set. Scores are optional, so a nil or empty
+  `SearchResult.Relevancy` passes. Scores that a backend does supply must
+  have one entry per UID, each from 1 to 100. Before, a backend learned of
+  malformed scores only from a NO at runtime. The check enforces the
+  documented rule, so a conforming backend is not affected. No exported API
+  change. (#217)
+
+#### Fixed
+
+- A FETCH of a message stored with a NUL octet no longer ends the
+  connection. Such a message can reach Maildir by external delivery, for
+  example. No IMAP string can carry NUL, so the framework now sends each NUL
+  in a non-binary literal of a BODY, RFC822 or URLFETCH response as 0x80, as
+  Dovecot does. The literal keeps its length, and RFC822.SIZE and
+  BODYSTRUCTURE are sent as the backend supplies them. A BINARY literal8 is
+  sent unchanged. Before, the response stopped partway through the literal
+  and the connection closed without a BYE. The `FetchWriter` and
+  `message.Message.EncodeNULParts` documentation describes the substitution.
+  No exported symbol changes, and no backend obligation is added. (#210)
+
+- **memory:** FETCH PREVIEW is generated from the first inline `text/plain`
+  part whose transfer encoding and charset the backend can decode, instead of
+  from the raw octets after the header. The result is valid UTF-8 without
+  control characters and at most 200 characters long. It is empty when the
+  message has no such part. Before, a NUL in the raw body made the FETCH
+  answer `NO [SERVERBUG]`, and the cut at 200 bytes could split a multibyte
+  character. No exported symbol changes. (#232)
+
+## [1.3.2] - 2026-12-26
+
 ### Root module — `github.com/kiliant/go-imap`
 
 #### Fixed
@@ -51,31 +87,12 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
     FLAGS is present.
   (#221)
 
-### Server module — `github.com/kiliant/go-imap/imapserver`
-
-#### Added
-
-- **backendtest:** when a backend witnesses SEARCH=FUZZY, the `search`
-  group's new `fuzzy-relevancy` case calls `Search` with
-  `SearchOptions.ReturnRelevancy` set. Scores are optional, so a nil or empty
-  `SearchResult.Relevancy` passes. Scores that a backend does supply must
-  have one entry per UID, each from 1 to 100. Before, a backend learned of
-  malformed scores only from a NO at runtime. The check enforces the
-  documented rule, so a conforming backend is not affected. No exported API
-  change. (#217)
-
-#### Fixed
-
-- A FETCH of a message stored with a NUL octet no longer ends the
-  connection. Such a message can reach Maildir by external delivery, for
-  example. No IMAP string can carry NUL, so the framework now sends each NUL
-  in a non-binary literal of a BODY, RFC822 or URLFETCH response as 0x80, as
-  Dovecot does. The literal keeps its length, and RFC822.SIZE and
-  BODYSTRUCTURE are sent as the backend supplies them. A BINARY literal8 is
-  sent unchanged. Before, the response stopped partway through the literal
-  and the connection closed without a BYE. The `FetchWriter` and
-  `message.Message.EncodeNULParts` documentation describes the substitution.
-  No exported symbol changes, and no backend obligation is added. (#210)
+- **imapclient:** a FETCH item the library does not model may hold flag syntax,
+  as Gmail's `X-GM-LABELS (\Inbox \Sent)` does. The item arrives as
+  `*imap.FetchDataRaw` with its exact wire text, in a FETCH command's result
+  and in an unsolicited FETCH alike. Before, such a response failed the
+  connection with `imap: PROTOCOL: invalid server response`. No exported
+  symbol changes. (#231)
 
 ## [imapserver/v1.3.1] - 2026-10-23
 
@@ -2008,7 +2025,8 @@ previous `imapserver/v*` tag.
   standard library and this module. Test-only dependencies are covered too; the
   interop harness shells out to a container CLI rather than using an SDK.
 
-[Unreleased]: https://github.com/kiliant/go-imap/compare/imapserver/v1.3.1...HEAD
+[Unreleased]: https://github.com/kiliant/go-imap/compare/v1.3.2...HEAD
+[1.3.2]: https://github.com/kiliant/go-imap/releases/tag/v1.3.2
 [imapserver/v1.3.1]: https://github.com/kiliant/go-imap/releases/tag/imapserver/v1.3.1
 [imapserver/v0.6.0]: https://github.com/kiliant/go-imap/releases/tag/imapserver/v0.6.0
 [imapserver/v0.5.0]: https://github.com/kiliant/go-imap/releases/tag/imapserver/v0.5.0

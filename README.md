@@ -7,7 +7,7 @@ stable v1.0 are compatible goals rather than competing ones.
 import "github.com/kiliant/go-imap/imapclient"
 ```
 
-> **Status: go-imap v1.3.1 and imapserver v1.3.1 released.** The exported API of
+> **Status: go-imap v1.3.2 and imapserver v1.3.1 released.** The exported API of
 > `package imap`, `package imapclient` and the `imapserver` module is frozen
 > under the compatibility policy in `docs/API-STABILITY.md`. Both modules are
 > released together under one version number. Release tags are SSH-signed, and each release passes the
