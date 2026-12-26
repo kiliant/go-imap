@@ -274,17 +274,19 @@ type FetchData interface {
 	fetchData()
 }
 
-// FetchMessageData is the data reported for one message by one or more FETCH
-// responses. RFC 3501 section 7.4.2, RFC 9051 section 7.5.2.
+// FetchMessageData is data reported for one message in a FETCH response. RFC
+// 3501 section 7.4.2, RFC 9051 section 7.5.2.
 //
 // Items is keyed rather than a fixed struct because FETCH response data grows
 // with every extension. The slice preserves repeated item names instead of
 // silently overwriting one; values for each key are in wire order. A response
 // item the library does not recognise is retained as [*FetchDataRaw].
 //
-// A server may split one message across multiple untagged FETCH responses. The
-// client merges those responses by appending values to Items, so callers must
-// not assume one response or one value per key.
+// It need not hold everything reported for the message. A server may send
+// several FETCH responses for one message, and package imapclient does not merge
+// them. Its FetchCommand.Next also splits a single response after each streamed
+// literal. Callers must therefore not assume one FetchMessageData per message,
+// nor one value per key.
 //
 // Construct with keyed fields only; fields may be added in a future release.
 type FetchMessageData struct {
