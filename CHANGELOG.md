@@ -93,6 +93,11 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
   matches it, but it also matches when the server closes the connection, so
   check `Client.State` as well. No exported signature changes. Updated documentation: `FetchBinary` and
   `FetchBinarySize`. (#243)
+- **imapclient:** a body section, BINARY section or RFC822 item sent as a
+  quoted string, such as `BODY[1] "abc"`, is delivered like a literal. RFC 3501
+  allows this form, but the client failed the connection with
+  `imap: PROTOCOL: invalid server response`. The RFC822 items now also accept
+  NIL, as the others did. No exported symbol changes. (#252)
 - **imapclient:** after ENABLE UIDONLY (RFC 9586), message data arrives.
   A server then sends UIDFETCH responses in place of FETCH, and the client
   discarded them: `FetchUID`, `FetchUIDSync` and `FetchUIDPartial` ended
