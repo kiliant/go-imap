@@ -274,17 +274,20 @@ type FetchData interface {
 	fetchData()
 }
 
-// FetchMessageData is the data reported for one message by one or more FETCH
-// responses. RFC 3501 section 7.4.2, RFC 9051 section 7.5.2.
+// FetchMessageData is data reported for one message in a FETCH or UIDFETCH
+// response. RFC 3501 section 7.4.2, RFC 9051 section 7.5.2, RFC 9586 section
+// 3.3.
 //
 // Items is keyed rather than a fixed struct because FETCH response data grows
 // with every extension. The slice preserves repeated item names instead of
 // silently overwriting one; values for each key are in wire order. A response
 // item the library does not recognise is retained as [*FetchDataRaw].
 //
-// A server may split one message across multiple untagged FETCH responses. The
-// client merges those responses by appending values to Items, so callers must
-// not assume one response or one value per key.
+// It need not hold everything reported for the message. A server may send
+// several FETCH responses for one message, and package imapclient does not merge
+// them. Its FetchCommand.Next also splits a single response after each streamed
+// literal. Callers must therefore not assume one FetchMessageData per message,
+// nor one value per key.
 //
 // Construct with keyed fields only; fields may be added in a future release.
 type FetchMessageData struct {
@@ -294,11 +297,11 @@ type FetchMessageData struct {
 	// which carries no sequence number. Items then always holds the UID.
 	SeqNum SeqNum
 
-	// Items maps the item spelling sent by the server to all values sent for
-	// that item, in order. Item keys are case-insensitive; consumers must compare
-	// them without regard to case. If data from a UIDFETCH response lacks the UID
-	// item, the UID is added under the key "UID". The map and its slices are
-	// owned by this value.
+	// Items maps the item spelling sent by the server to the values this
+	// FetchMessageData holds for that item, in order. Item keys are
+	// case-insensitive; consumers must compare them without regard to case. If
+	// data from a UIDFETCH response lacks the UID item, the UID is added under
+	// the key "UID". The map and its slices are owned by this value.
 	Items map[FetchDataKey][]FetchData
 
 	_ struct{}
