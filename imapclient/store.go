@@ -22,7 +22,8 @@ type StoreOptions struct {
 	// Op is FLAGS (the default), +FLAGS, or -FLAGS.
 	Op StoreFlagsOp
 	// Silent requests the .SILENT form. Servers may still send FETCH flag
-	// updates; those are delivered through UnilateralDataHandler.Fetch.
+	// updates, or UIDFETCH after ENABLE UIDONLY; those are delivered through
+	// UnilateralDataHandler.Fetch.
 	Silent bool
 	_      struct{}
 }
