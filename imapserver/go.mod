@@ -1,20 +1,14 @@
-// The server framework is a nested module, versioned v0.x independently of the
-// root module's v1.x. SERVER-DESIGN.md §9 explains why; the short version is
-// that the root API is frozen and this one is not, and one go.mod cannot carry
-// two different promises.
+// The server framework is a nested module. It carries the same v1 promise as the
+// root module, and every release tags both with one version number, root first.
+// docs/RELEASING.md has the order, and the rule for when one of them needs v2.
 //
 // The require below is the one sanctioned exception to CLAUDE.md's
 // zero-dependency rule: a self-referential dependency on our own root module,
-// at a real released version rather than a replace directive. It is bumped
-// deliberately on each root release this module wants to pick up.
-//
-// It must be a version that actually contains what this module imports.
-// internal/imapcodec and internal/imapmessage landed after v1.0.0, and
-// imap.ListData.ChildInfo landed in v1.2.0. The shared message-decoding and
-// NUL-part re-encoding corrections require v1.3.1; see docs/RELEASING.md for
-// root-first publication ordering.
+// at a real released version rather than a replace directive. It names the root
+// tag of the same release, which is published first and therefore contains
+// everything this module imports.
 module github.com/kiliant/go-imap/imapserver
 
 go 1.24
 
-require github.com/kiliant/go-imap v1.3.1
+require github.com/kiliant/go-imap v1.3.2

@@ -23,7 +23,11 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
 
 ## [Unreleased]
 
+## [imapserver/v1.3.2] - 2026-12-26
+
 ### Server module — `github.com/kiliant/go-imap/imapserver`
+
+It requires root `v1.3.2`, which it matches. No exported symbol changes.
 
 #### Added
 
