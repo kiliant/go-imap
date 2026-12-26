@@ -23,6 +23,22 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
 
 ## [Unreleased]
 
+### Root module — `github.com/kiliant/go-imap`
+
+#### Fixed
+
+- **imapclient:** after ENABLE UIDONLY (RFC 9586), message data arrives.
+  A server then sends UIDFETCH responses in place of FETCH, and the client
+  discarded them: `FetchUID`, `FetchUIDSync` and `FetchUIDPartial` ended
+  without data or an error, `SyncMailboxStatus.Fetched` stayed empty, and flag
+  changes never reached `UnilateralDataHandler.Fetch`. All of these now receive
+  them. `FetchMessageData.SeqNum` is zero in such data, and `Items` always
+  holds the UID, even if it was not requested. A UIDFETCH for a UID outside a
+  command's set goes to `UnilateralDataHandler.Fetch`. No exported signature
+  changes; the documentation of `FetchMessageData.SeqNum`, `FetchCommand`,
+  `UnilateralDataHandler.Fetch` and `Client.UIDOnlyEnabled` describes the
+  behaviour. (#229)
+
 ### Server module — `github.com/kiliant/go-imap/imapserver`
 
 #### Added

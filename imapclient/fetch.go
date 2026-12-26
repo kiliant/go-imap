@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 
 	"github.com/kiliant/go-imap"
@@ -21,7 +22,9 @@ import (
 // section a clear protocol error instead of silently desynchronising the
 // connection. Each yielded Items map is immutable from the library's side.
 // Items following a streamed literal are yielded by later Next calls with the
-// same SeqNum; consume Next until io.EOF to receive every item.
+// same SeqNum; consume Next until io.EOF to receive every item. After ENABLE
+// UIDONLY (RFC 9586) SeqNum is zero, and every yielded value instead holds the
+// message's UID in Items, whether or not the UID item was requested.
 type FetchCommand struct {
 	*Command
 	responses chan *imap.FetchMessageData
@@ -109,17 +112,53 @@ type FetchOptions struct {
 // [Client.FetchUID]; the distinct methods make mixing the two address spaces
 // impossible at the call site. A nil options pointer selects the defaults.
 func (c *Client) Fetch(set imap.SeqSet, options *FetchOptions, items ...imap.FetchItem) *FetchCommand {
-	return c.fetch("FETCH", set.String(), func(n imap.SeqNum) bool { return set.Contains(n) }, items)
+	return c.fetch("FETCH", set.String(), claimSeqFetch(set), items)
 }
 
 // FetchUID issues UID FETCH for a UID set. FETCH responses still carry the
 // server's sequence number; include [imap.FetchItemUID] when the UID is needed
-// in the returned data. A nil options pointer selects the defaults.
+// in the returned data. After ENABLE UIDONLY (RFC 9586) there is no sequence
+// number, SeqNum is zero, and the UID is always in the returned data. A nil
+// options pointer selects the defaults.
 func (c *Client) FetchUID(set imap.UIDSet, options *FetchOptions, items ...imap.FetchItem) *FetchCommand {
-	return c.fetch("UID FETCH", set.String(), func(imap.SeqNum) bool { return true }, items)
+	return c.fetch("UID FETCH", set.String(), claimUIDFetch(set), items)
 }
 
-func (c *Client) fetch(name, set string, matches func(imap.SeqNum) bool, items []imap.FetchItem) *FetchCommand {
+// isFetch reports whether resp carries message data: a FETCH response or,
+// after ENABLE UIDONLY, a UIDFETCH response (RFC 9586 section 3.3), whose
+// number is a UID instead of a sequence number.
+func (resp *untaggedResponse) isFetch() bool {
+	return resp.hasNum && (resp.name == "FETCH" || resp.name == "UIDFETCH")
+}
+
+// fetchClaim decides whether a FETCH-type command owns a message data response.
+type fetchClaim func(resp *untaggedResponse) bool
+
+// claimSeqFetch claims FETCH responses for the messages in set.
+func claimSeqFetch(set imap.SeqSet) fetchClaim {
+	return func(resp *untaggedResponse) bool {
+		return resp.hasNum && resp.name == "FETCH" && set.Contains(imap.SeqNum(resp.number))
+	}
+}
+
+// claimUIDFetch claims every FETCH response, because its sequence number does
+// not say whether the message is in set, and the UIDFETCH responses for the
+// messages in set. What "*" stands for is known only to the server, so a set
+// containing it claims every UIDFETCH response too.
+func claimUIDFetch(set imap.UIDSet) fetchClaim {
+	// The reader goroutine consults the set after the command method returned,
+	// when the caller may reuse its slice.
+	set = slices.Clone(set)
+	dynamic := set.Dynamic()
+	return func(resp *untaggedResponse) bool {
+		if !resp.isFetch() {
+			return false
+		}
+		return resp.name == "FETCH" || dynamic || set.Contains(imap.UID(resp.number))
+	}
+}
+
+func (c *Client) fetch(name, set string, claims fetchClaim, items []imap.FetchItem) *FetchCommand {
 	fc := &FetchCommand{responses: make(chan *imap.FetchMessageData), stop: make(chan struct{})}
 	if set == "" || len(items) == 0 {
 		fc.Command = rejectedCommand(c, name, "FETCH requires a non-empty set and at least one item")
@@ -136,7 +175,7 @@ func (c *Client) fetch(name, set string, matches func(imap.SeqNum) bool, items [
 		writeNumSet(enc, set)
 		enc.SP().List(len(items), func(i int) { writeFetchItem(enc, items[i]) })
 	}, func(resp *untaggedResponse) (bool, error) {
-		if !resp.hasNum || resp.name != "FETCH" || !matches(imap.SeqNum(resp.number)) {
+		if !claims(resp) {
 			return false, nil
 		}
 		return true, readFetchResponse(resp, fc.deliver)
@@ -220,7 +259,7 @@ func writeFetchItem(enc *imapwire.Encoder, item imap.FetchItem) {
 }
 
 func readFetchResponse(resp *untaggedResponse, emit func(*imap.FetchMessageData)) error {
-	return imapcodec.ReadFetchResponse(resp.dec, imap.SeqNum(resp.number), func(lr *imapwire.LiteralReader) (io.Reader, func()) {
+	return decodeFetch(resp, func(lr *imapwire.LiteralReader) (io.Reader, func()) {
 		stream := newFetchLiteralReader(lr)
 		if lr.Size() == 0 {
 			// Nothing to stream: no wait, so the response is delivered once
@@ -231,7 +270,15 @@ func readFetchResponse(resp *untaggedResponse, emit func(*imap.FetchMessageData)
 	}, emit)
 }
 
-// readUnilateralFetch decodes an unsolicited FETCH response with the same item
+// decodeFetch decodes a FETCH or UIDFETCH response.
+func decodeFetch(resp *untaggedResponse, adapt imapcodec.LiteralAdapter, emit func(*imap.FetchMessageData)) error {
+	if resp.name == "UIDFETCH" {
+		return imapcodec.ReadUIDFetchResponse(resp.dec, imap.UID(resp.number), adapt, emit)
+	}
+	return imapcodec.ReadFetchResponse(resp.dec, imap.SeqNum(resp.number), adapt, emit)
+}
+
+// readUnilateralFetch decodes an unsolicited FETCH or UIDFETCH response with the same item
 // grammar as readFetchResponse, but completely: the handler receives one value
 // per response, with every item, and may retain it. Each section, BINARY or
 // RFC822 literal is read into memory up to the in-memory literal limit. A
@@ -251,7 +298,7 @@ func readUnilateralFetch(resp *untaggedResponse) (*imap.FetchMessageData, error)
 		return bytes.NewReader(b), nil
 	}
 	var data *imap.FetchMessageData
-	err := imapcodec.ReadFetchResponse(resp.dec, imap.SeqNum(resp.number), adapt, func(d *imap.FetchMessageData) {
+	err := decodeFetch(resp, adapt, func(d *imap.FetchMessageData) {
 		data = d
 	})
 	return data, err

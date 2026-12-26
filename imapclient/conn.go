@@ -410,13 +410,13 @@ func (c *Client) offerCollector(resp *untaggedResponse) bool {
 func (c *Client) handleUnilateral(resp *untaggedResponse) error {
 	h := c.opts.UnilateralData
 	if resp.hasNum {
-		if resp.name == "FETCH" {
+		if resp.isFetch() {
 			if h == nil || h.Fetch == nil {
 				// Nobody asked for the data: skip it unread and undecoded.
 				if err := resp.dec.DiscardLine(); err != nil {
 					return err
 				}
-				c.trace(TraceServer, "* FETCH")
+				c.trace(TraceServer, "* "+resp.name)
 				return nil
 			}
 			data, err := readUnilateralFetch(resp)
@@ -424,7 +424,7 @@ func (c *Client) handleUnilateral(resp *untaggedResponse) error {
 				return err
 			}
 			h.Fetch(data)
-			c.trace(TraceServer, "* FETCH")
+			c.trace(TraceServer, "* "+resp.name)
 			return nil
 		}
 		switch resp.name {

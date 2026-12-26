@@ -288,7 +288,10 @@ type FetchData interface {
 //
 // Construct with keyed fields only; fields may be added in a future release.
 type FetchMessageData struct {
-	// SeqNum is the message's sequence number at the time of the response.
+	// SeqNum is the message's sequence number at the time of the response. It
+	// is zero in data a client received in a UIDFETCH response, which a server
+	// sends in place of FETCH after ENABLE UIDONLY (RFC 9586 section 3.3) and
+	// which carries no sequence number. Items then always holds the UID.
 	SeqNum SeqNum
 
 	// Items maps the item spelling sent by the server to all values sent for

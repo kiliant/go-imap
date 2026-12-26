@@ -12,10 +12,10 @@ import (
 // are answered with [imap.CodeUIDRequired]. Callers must use the UID command
 // variants and [UnilateralDataHandler.Vanished].
 //
-// Core FETCH responses still carry a SeqNum field populated from the wire
-// when a number is present. Under UIDONLY that number is absent; do not
-// assume SeqNum is meaningful. Redesigning seqnum-free FETCH data is a core
-// (api-guardian) change outside this extension's ownership.
+// Message data arrives as UIDFETCH instead of FETCH responses. It reaches the
+// same results and the same [UnilateralDataHandler.Fetch] callback, with
+// [imap.FetchMessageData.SeqNum] zero and the UID always in Items, whether or
+// not the UID item was requested.
 func (c *Client) UIDOnlyEnabled() bool {
 	return c.hasEnabled("UIDONLY")
 }

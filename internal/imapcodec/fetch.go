@@ -23,20 +23,70 @@ type LiteralAdapter func(*imapwire.LiteralReader) (reader io.Reader, wait func()
 // ReadFetchResponse decodes the part of an untagged FETCH response following
 // its FETCH atom, including the leading space and trailing CRLF.
 func ReadFetchResponse(dec *imapwire.Decoder, seqNum imap.SeqNum, adapt LiteralAdapter, emit func(*imap.FetchMessageData)) error {
+	return readFetchResponse(dec, seqNum, 0, adapt, emit)
+}
+
+// ReadUIDFetchResponse decodes the part of an untagged UIDFETCH response
+// following its UIDFETCH atom. It is the inverse of WriteUIDFetchResponse:
+// RFC 9586 section 4, uidfetch-resp = uniqueid SP "UIDFETCH" SP msg-att.
+//
+// Emitted values have SeqNum zero, because the response carries none, and
+// always hold the UID. The server need not repeat it as an item (section 3.3),
+// so where it did not, the UID from the start of the response is added under
+// the key "UID". That applies to each portion of a streamed response, since a
+// zero SeqNum cannot tell the consumer which message a later portion is for.
+func ReadUIDFetchResponse(dec *imapwire.Decoder, uid imap.UID, adapt LiteralAdapter, emit func(*imap.FetchMessageData)) error {
+	if uid == 0 {
+		return fmt.Errorf("UIDFETCH response has UID 0")
+	}
+	return readFetchResponse(dec, 0, uid, adapt, emit)
+}
+
+// EnsureFetchUID adds uid to data under the key "UID" unless data already has
+// a UID item. It returns an error if data names a different UID, because then
+// nothing says which message the other items describe.
+func EnsureFetchUID(data *imap.FetchMessageData, uid imap.UID) error {
+	found := false
+	for key, values := range data.Items {
+		if !strings.EqualFold(string(key), "UID") {
+			continue
+		}
+		for _, value := range values {
+			if got, ok := value.(imap.FetchDataUID); !ok || imap.UID(got) != uid {
+				return fmt.Errorf("UIDFETCH response for UID %d has the UID item %v", uid, value)
+			}
+			found = true
+		}
+	}
+	if !found {
+		data.Items["UID"] = []imap.FetchData{imap.FetchDataUID(uid)}
+	}
+	return nil
+}
+
+// readFetchResponse decodes the shared msg-att part of FETCH and UIDFETCH.
+// uid is zero for FETCH.
+func readFetchResponse(dec *imapwire.Decoder, seqNum imap.SeqNum, uid imap.UID, adapt LiteralAdapter, emit func(*imap.FetchMessageData)) error {
 	if !dec.ExpectSP() {
 		return dec.Err()
 	}
 	data := &imap.FetchMessageData{SeqNum: seqNum, Items: make(map[imap.FetchDataKey][]imap.FetchData)}
 	emitted := false
-	emitNow := func() {
+	emitNow := func() error {
 		if len(data.Items) == 0 && emitted {
-			return
+			return nil
+		}
+		if uid != 0 {
+			if err := EnsureFetchUID(data, uid); err != nil {
+				return err
+			}
 		}
 		emit(data)
 		emitted = true
 		// Ownership has passed to the consumer. Later items, including
 		// repeated keys, need a fresh map and fresh value slices.
 		data = &imap.FetchMessageData{SeqNum: seqNum, Items: make(map[imap.FetchDataKey][]imap.FetchData)}
+		return nil
 	}
 	err := dec.ExpectList(func() error {
 		var key string
@@ -81,7 +131,9 @@ func ReadFetchResponse(dec *imapwire.Decoder, seqNum imap.SeqNum, adapt LiteralA
 				// Publish this portion before waiting for the literal. Later
 				// items are delivered separately, never added to a published map.
 				// Empty bodies do not need an early publication.
-				emitNow()
+				if err := emitNow(); err != nil {
+					return err
+				}
 				wait()
 			}
 			return nil
@@ -130,7 +182,9 @@ func ReadFetchResponse(dec *imapwire.Decoder, seqNum imap.SeqNum, adapt LiteralA
 				// Publish this portion before waiting for the literal. Later
 				// items are delivered separately, never added to a published map.
 				// Empty bodies do not need an early publication.
-				emitNow()
+				if err := emitNow(); err != nil {
+					return err
+				}
 				wait()
 			}
 			return nil
@@ -223,8 +277,7 @@ func ReadFetchResponse(dec *imapwire.Decoder, seqNum imap.SeqNum, adapt LiteralA
 	if !dec.ExpectCRLF() {
 		return dec.Err()
 	}
-	emitNow()
-	return nil
+	return emitNow()
 }
 
 func readFetchLiteral(dec *imapwire.Decoder, adapt LiteralAdapter, allowNil bool) (io.Reader, func(), error) {
@@ -372,7 +425,7 @@ func WriteFetchResponse(enc *imapwire.Encoder, data *imap.FetchMessageData, size
 // WriteUIDFetchResponse writes the UIDFETCH response form of UIDONLY, RFC 9586
 // section 3.3: the message is identified by UID and no sequence number appears.
 // The UID takes the sequence number's place, "* 25996 UIDFETCH (...)", as the
-// section 7 grammar uidfetch-resp = uniqueid SP "UIDFETCH" SP msg-att defines.
+// section 4 grammar uidfetch-resp = uniqueid SP "UIDFETCH" SP msg-att defines.
 //
 // It shares the item encoding with WriteFetchResponse rather than duplicating
 // it, because the item grammar is identical between the two and two copies of it

@@ -230,7 +230,8 @@ func (c *Client) moveEmulated(ctx context.Context, uid bool, argument, destinati
 // resolveUIDs maps a sequence-number set to the UIDs the server currently
 // assigns to it.
 func (c *Client) resolveUIDs(ctx context.Context, set string) (imap.UIDSet, error) {
-	cmd := c.fetch("FETCH", set, func(imap.SeqNum) bool { return true }, []imap.FetchItem{imap.FetchItemUID})
+	claims := func(resp *untaggedResponse) bool { return resp.hasNum && resp.name == "FETCH" }
+	cmd := c.fetch("FETCH", set, claims, []imap.FetchItem{imap.FetchItemUID})
 	var uids imap.UIDSet
 	for {
 		message, err := cmd.Next(ctx)

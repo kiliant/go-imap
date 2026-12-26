@@ -137,7 +137,9 @@ type UnilateralDataHandler struct {
 	// new message ([NotifyFilter.MessageNewFetchItems], RFC 5465 section
 	// 5.2). A response need not include FLAGS. Unlike [FetchCommand.Next],
 	// it is called once per response, after the whole response has been
-	// read.
+	// read. After ENABLE UIDONLY (RFC 9586) the server sends UIDFETCH
+	// responses instead, which arrive here too: SeqNum is zero, and Items
+	// holds the message's UID.
 	//
 	// The value is complete and may be retained after return; the client
 	// does not modify it afterwards. Every reader in it, including
@@ -153,7 +155,7 @@ type UnilateralDataHandler struct {
 	// command's result.
 	Fetch func(data *imap.FetchMessageData)
 	// Vanished receives UIDs removed from the selected mailbox after
-	// ENABLE QRESYNC. Earlier is true for VANISHED (EARLIER), which reports
+	// ENABLE QRESYNC or ENABLE UIDONLY. Earlier is true for VANISHED (EARLIER), which reports
 	// expunges that happened while disconnected and does not renumber
 	// sequence numbers. See [VanishedData].
 	Vanished func(data VanishedData)

@@ -51,11 +51,13 @@ func FuzzReadSyncFetch(f *testing.F) {
 	f.Add(" ()\r\n")
 	f.Add("(")
 	f.Fuzz(func(t *testing.T, s string) {
-		dec := imapwire.NewDecoderString(s, nil)
-		resp := &untaggedResponse{name: "FETCH", number: 1, hasNum: true, dec: dec}
-		data, err := readSyncFetch(resp)
-		if err == nil && data == nil {
-			t.Fatalf("readSyncFetch(%q) returned no data and no error", s)
+		for _, name := range []string{"FETCH", "UIDFETCH"} {
+			dec := imapwire.NewDecoderString(s, nil)
+			resp := &untaggedResponse{name: name, number: 1, hasNum: true, dec: dec}
+			data, err := readSyncFetch(resp)
+			if err == nil && data == nil {
+				t.Fatalf("readSyncFetch(%s%q) returned no data and no error", name, s)
+			}
 		}
 	})
 }

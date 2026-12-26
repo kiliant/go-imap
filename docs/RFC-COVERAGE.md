@@ -351,7 +351,7 @@ CONDSTORE `MODIFIED` on tagged OK.
 | LIST-METADATA | 9590 | done | done |
 | NOTIFY | 5465 | verified [^t26d] [^t27notify] | done [^srvnotify] |
 | UNAUTHENTICATE | 8437 | done | done |
-| UIDONLY | 9586 | done | done [^srvuidonly] |
+| UIDONLY | 9586 | done [^uidfetch] | done [^srvuidonly] |
 | INPROGRESS | 9585 | done [^t27inprogress] | done [^srvinprogress] |
 | MESSAGELIMIT= | 9738 | done | deferred [^srvmsglistlimit] |
 | SAVELIMIT= | 9738 | done | deferred [^srvmsglistlimit] |
@@ -370,11 +370,18 @@ CONDSTORE `MODIFIED` on tagged OK.
     advertises RIGHTS=texk with ACL for the RFC 4314 standard rights; filtering
     ACL also withdraws RIGHTS=.
 
+[^uidfetch]: UIDFETCH responses reach the results of the UID FETCH methods and
+    of a QRESYNC SELECT, and `UnilateralDataHandler.Fetch` otherwise, with
+    SeqNum zero and the UID in `Items` (#229). Until then they were discarded,
+    so UID FETCH returned no data under UIDONLY. Covered by scripted tests and
+    by loopback tests against our server. The live test skips where a server
+    does not advertise UIDONLY.
+
 [^srvuidonly]: All-or-nothing, as the RFC requires. Sequence-number commands are
     refused rather than reinterpreted as UIDs, unilateral FETCH becomes
     UIDFETCH, and EXPUNGE becomes VANISHED because an untagged EXPUNGE carries a
     sequence number and cannot be sent at all. The wire form is RFC 9586
-    section 7's `* <uid> UIDFETCH (...)`. `WriteUIDFetchResponse` was added
+    section 4's `* <uid> UIDFETCH (...)`. `WriteUIDFetchResponse` was added
     to `internal/imapcodec`, sharing the item grammar with `WriteFetchResponse`
     rather than duplicating it.
 
