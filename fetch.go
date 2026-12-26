@@ -274,8 +274,9 @@ type FetchData interface {
 	fetchData()
 }
 
-// FetchMessageData is data reported for one message in a FETCH response. RFC
-// 3501 section 7.4.2, RFC 9051 section 7.5.2.
+// FetchMessageData is data reported for one message in a FETCH or UIDFETCH
+// response. RFC 3501 section 7.4.2, RFC 9051 section 7.5.2, RFC 9586 section
+// 3.3.
 //
 // Items is keyed rather than a fixed struct because FETCH response data grows
 // with every extension. The slice preserves repeated item names instead of
@@ -296,11 +297,11 @@ type FetchMessageData struct {
 	// which carries no sequence number. Items then always holds the UID.
 	SeqNum SeqNum
 
-	// Items maps the item spelling sent by the server to all values sent for
-	// that item, in order. Item keys are case-insensitive; consumers must compare
-	// them without regard to case. If data from a UIDFETCH response lacks the UID
-	// item, the UID is added under the key "UID". The map and its slices are
-	// owned by this value.
+	// Items maps the item spelling sent by the server to the values this
+	// FetchMessageData holds for that item, in order. Item keys are
+	// case-insensitive; consumers must compare them without regard to case. If
+	// data from a UIDFETCH response lacks the UID item, the UID is added under
+	// the key "UID". The map and its slices are owned by this value.
 	Items map[FetchDataKey][]FetchData
 
 	_ struct{}
