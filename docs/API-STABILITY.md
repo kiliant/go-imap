@@ -522,6 +522,57 @@ backend built only from the exported API and its documentation. T32 first
 adds public message helpers, then uses them alongside the memory backend;
 T33 reviews both new packages before the release window.
 
+#### Why the whole server API was reviewed, and more than once
+
+**The rationale behind criterion 3** (#212). What was reviewed is in
+`tasks/T33-imapserver-v1.md`, and the evidence is on #54.
+
+**A backend author implements this API; a client user only calls it.** Under
+v1 an existing interface can neither gain nor lose a method, and a documented
+obligation cannot become stricter. A released backend would otherwise stop
+compiling, or start failing without a compile error. The signature is the
+smaller half of that promise. What a method must do, when it is called, what a
+default is and what an advertised capability claims all freeze with it.
+
+**No automatic gate sees that half.** `apidiff` compares signatures. The tests
+in section 10 check that extensions attach in the right shape. `backendtest`
+checks backends against the contract as written. None of them can tell that the
+contract itself is wrong. Two findings show it, both compiling and passing
+every gate:
+
+- `SelectedMailbox.Status` was a mandatory method that the framework never
+  called (#119). Within v1 it could not have been removed.
+- `MessageLimitSession` described mailbox size and retention, while RFC 9738
+  limits the messages one command processes. The name matched the RFC and the
+  meaning did not. It was removed before v1, and #194 tracks the real feature.
+
+**The unit of review is the whole surface, not a diff.** A diff review asks
+whether a change is right, not whether what was already there may be frozen.
+`SelectedMailbox.Status` was such a case: nothing was changing it.
+
+**Corrections get the same full scope,** because a correction can break
+something it does not touch. Each round found defects of a kind only v0.x could
+still fix:
+
+| Full review | Candidate | Example of a blocking finding |
+|---|---|---|
+| First, 2026-10-18 | `4d1c270` | MULTIAPPEND was advertised for every backend, without the all-or-nothing behaviour RFC 3502 requires (#121) |
+| Second, 2026-10-20 | `2530168` | IMAP4rev2 was advertised without asking the backend for STATUS DELETED (#176) |
+| Third, 2026-10-20 | `882e393` | The correction for QUOTA (#177) obliged backends to report DELETED-STORAGE in kibibytes, while RFC 9208's fallback for it counts octets |
+
+The third row is the argument for repeating the review: the defect came in with
+a correction. The independent review that followed found the
+`MessageLimitSession` case above.
+
+**What this does not claim.** The reviews lower the chance of freezing a
+mistake; they do not prove there is none. That is why criteria 1 and 2 stand
+beside this one: a second backend built only from the public API, and two
+releases in which nothing had to break.
+
+**What carries over to v1.** `apidiff` now blocks incompatible signatures in
+both modules. It still does not see behaviour, so a change to what an exported
+symbol documents needs an `api-guardian` review even when `apidiff` is clean.
+
 ## 10. The `imapserver` enforcement gates — added by T23, 2026-08-13
 
 Three mechanical gates in `imapserver/capability_test.go` enforce the rules above
