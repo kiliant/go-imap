@@ -86,6 +86,9 @@ type AuthenticateOptions struct {
 	// octets: enabling this against such a server breaks any password
 	// containing a character that SASLprep changes. Enable it only when
 	// the server is known to normalize credentials at enrollment.
+	//
+	// The Unicode version used for normalisation can advance in a later
+	// release.
 	PrepareCredentials bool
 
 	_ struct{}
@@ -122,6 +125,9 @@ type LoginOptions struct {
 	// enabling this against such a server breaks any password containing a
 	// character SASLprep changes. Enable it only when the server is known to
 	// normalize credentials at enrollment.
+	//
+	// The Unicode version used for normalisation can advance in a later
+	// release.
 	PrepareCredentials bool
 
 	_ struct{}

@@ -3,12 +3,13 @@
 // (UCD), version tablesVersion. It uses only the Go standard library: no
 // external dependencies, no golang.org/x/text.
 //
-// The tables may be newer than the toolchain's unicode.Version, and never
-// older, which a test checks. Unicode's stability policy fixes the
-// normalization of every assigned character, so a newer version only adds
-// characters. NFC and NFKC use nothing but the tables and give the same result
-// with every toolchain. [Casemap] also uses unicode.ToTitle, so there a letter
-// newer than the toolchain keeps its case.
+// The tables may be newer than the toolchain's unicode.Version. A test fails
+// if they are older than that of the toolchain running it. Unicode's stability
+// policy fixes the normalization of every assigned character, so a newer
+// version only adds characters. NFC and NFKC use nothing but the tables and
+// give the same result with every toolchain. [Casemap] also uses
+// unicode.ToTitle, so its result for a letter whose case mapping is newer than
+// the toolchain depends on the toolchain.
 //
 // Both forms follow UAX #15 (Unicode Normalization Forms) and share the
 // same last two steps; they differ only in the decomposition step:
