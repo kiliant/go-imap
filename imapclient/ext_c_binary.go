@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"mime/quotedprintable"
+	"slices"
 	"strings"
 
 	"github.com/kiliant/go-imap"
@@ -70,6 +71,9 @@ type BinaryFetchData struct {
 // than failing, more expensive than a server that supports BINARY for the
 // part. Callers that want to handle UNKNOWN-CTE themselves set
 // [BinaryFetchOptions.DisableUnknownCTEFallback].
+//
+// If the server reports success without the section, for example because the
+// message is gone, the error is an [*imap.Error] that wraps io.EOF.
 func (c *Client) FetchBinary(ctx context.Context, seqNum imap.SeqNum, section *imap.FetchItemBinarySection, options *BinaryFetchOptions) (*BinaryFetchData, error) {
 	return c.fetchBinary(ctx, false, uint32(seqNum), section, options)
 }
@@ -99,22 +103,12 @@ func (c *Client) fetchBinary(ctx context.Context, byUID bool, id uint32, section
 		return c.fetchBinaryFallback(ctx, byUID, id, &req)
 	}
 
-	var cmd *FetchCommand
-	if byUID {
-		cmd = c.FetchUID(imap.UIDSetNum(imap.UID(id)), nil, &req)
-	} else {
-		cmd = c.Fetch(imap.SeqSetNum(imap.SeqNum(id)), nil, &req)
-	}
-	var (
-		content []byte
-		found   bool
-		readErr error
-	)
-	err := cmd.readAll(ctx, func(value imap.FetchData) {
-		if section, ok := value.(*imap.FetchDataBinarySection); ok && !found {
-			found = true
-			content, readErr = readFetchLiteral(section.Literal)
+	content, found, err := fetchOne(ctx, c, byUID, id, &req, func(_ imap.FetchDataKey, value imap.FetchData) ([]byte, bool) {
+		section, ok := value.(*imap.FetchDataBinarySection)
+		if !ok || !sameSection(req.Part, req.Partial, section.Part, section.Origin, section.HasOrigin) {
+			return nil, false
 		}
+		return readFetchLiteral(section.Literal), true
 	})
 	// The tagged result comes first: some servers answer with a FETCH that lacks
 	// BINARY and then tag NO [UNKNOWN-CTE] (RFC 3516 section 4.1).
@@ -124,60 +118,118 @@ func (c *Client) fetchBinary(ctx context.Context, byUID bool, id uint32, section
 		}
 		return nil, err
 	}
-	if readErr != nil {
-		return nil, readErr
-	}
 	if !found {
-		return nil, &imap.Error{Type: imap.ErrorTypeProtocol, Text: "BINARY fetch returned no BINARY section"}
+		return nil, missingItemError("BINARY fetch returned no BINARY section")
 	}
 	return &BinaryFetchData{Content: content}, nil
 }
 
-// readAll reads cmd to its end, passes every item value to visit and returns
-// the result of the command. visit may read a value's literal; readAll closes
-// each one afterwards.
+// fetchOne fetches one item of one message and returns what read makes of its
+// value. read reports false for a value that is not the wanted one. It may read
+// the value's literal, and fetchOne discards what is left of it.
 //
-// A method that wants one item still has to read everything. A streamed literal
-// splits a response into several values, and other responses can arrive while
-// the command runs. The reader goroutine waits until each value is taken, so
-// waiting for the command without reading them would never end.
-//
-// If ctx ends first, the connection is closed, as [Command.Wait] does. This
-// also ends a read of a literal that the server stopped sending.
-func (cmd *FetchCommand) readAll(ctx context.Context, visit func(imap.FetchData)) error {
-	stop := context.AfterFunc(ctx, func() { _ = cmd.Wait(ctx) })
-	defer stop()
-	for {
-		msg, err := cmd.Next(ctx)
-		if err != nil {
-			return cmd.Wait(ctx)
+// The responses are decoded where they arrive, on the reader goroutine, and not
+// through [FetchCommand.Next]. That keeps the parts of one response together: a
+// UID FETCH claims the FETCH responses of every message, and the UID that says
+// whose content it is can follow the literal. A response for another message is
+// dropped. One without a UID is used only if none with the right UID arrives.
+func fetchOne[T any](ctx context.Context, c *Client, byUID bool, id uint32, item imap.FetchItem, read func(imap.FetchDataKey, imap.FetchData) (T, bool)) (T, bool, error) {
+	var none T
+	if err := validateFetchItems([]imap.FetchItem{item}); err != nil {
+		return none, false, &imap.Error{Type: imap.ErrorTypeProtocol, Text: err.Error()}
+	}
+	seqNums := imap.SeqSetNum(imap.SeqNum(id))
+	name, set, claims := "FETCH", seqNums.String(), claimSeqFetch(seqNums)
+	if byUID {
+		uids := imap.UIDSetNum(imap.UID(id))
+		name, set, claims = "UID FETCH", uids.String(), claimUIDFetch(uids)
+	}
+	// The reader goroutine writes these until the command is done.
+	var (
+		result    T
+		found     bool
+		confirmed bool // result is known to belong to the message
+	)
+	cmd := c.beginCommand(name, stateSelected, func(enc *imapwire.Encoder) {
+		enc.SP()
+		writeNumSet(enc, set)
+		enc.SP().List(1, func(int) { writeFetchItem(enc, item) })
+	}, func(resp *untaggedResponse) (bool, error) {
+		if !claims(resp) {
+			return false, nil
 		}
-		for _, values := range msg.Items {
-			for _, value := range values {
-				visit(value)
-				closeFetchLiteral(value)
+		var (
+			value T
+			have  bool
+			uid   imap.UID
+		)
+		err := decodeFetch(resp, discardUnreadLiteral, func(data *imap.FetchMessageData) {
+			if got, ok := messageUID(data); ok {
+				uid = got
+			}
+			if have || confirmed || byUID && uid != 0 && uid != imap.UID(id) {
+				return
+			}
+			for key, values := range data.Items {
+				for _, v := range values {
+					if !have {
+						value, have = read(key, v)
+					}
+				}
+			}
+		})
+		if err != nil {
+			return true, err
+		}
+		if !have || byUID && uid != 0 && uid != imap.UID(id) {
+			return true, nil
+		}
+		if matches := !byUID || uid != 0; matches || !found {
+			result, found, confirmed = value, true, matches
+		}
+		return true, nil
+	})
+	if err := cmd.Wait(ctx); err != nil {
+		return none, false, err
+	}
+	return result, found, nil
+}
+
+// discardUnreadLiteral is the [imapcodec.LiteralAdapter] of fetchOne: each
+// value is handed over with its literal still unread, and whatever the callback
+// left of it is discarded before decoding goes on.
+func discardUnreadLiteral(lr *imapwire.LiteralReader) (io.Reader, func()) {
+	// A failed discard leaves the decoder failed, so the error surfaces at its
+	// next read.
+	return lr, func() { _ = lr.Discard() }
+}
+
+// messageUID returns the UID item of data.
+func messageUID(data *imap.FetchMessageData) (imap.UID, bool) {
+	for _, values := range data.Items {
+		for _, value := range values {
+			if uid, ok := value.(imap.FetchDataUID); ok {
+				return imap.UID(uid), true
 			}
 		}
 	}
+	return 0, false
 }
 
-// closeFetchLiteral discards what is left of value's literal, if it has one.
-// An error needs no handling here: it also ends the command.
-func closeFetchLiteral(value imap.FetchData) {
-	var r io.Reader
-	switch v := value.(type) {
-	case *imap.FetchDataBodySection:
-		r = v.Literal
-	case *imap.FetchDataBinarySection:
-		r = v.Literal
-	case *imap.FetchDataLiteral:
-		r = v.Literal
-	case *imap.FetchDataRaw:
-		r = v.Reader
+// sameSection reports whether a returned section is the requested one. A
+// server has to repeat the origin of a partial fetch; one that leaves it out is
+// taken at its word.
+func sameSection(part []int, partial *imap.SectionPartial, gotPart []int, origin int64, hasOrigin bool) bool {
+	if !slices.Equal(part, gotPart) {
+		return false
 	}
-	if closer, ok := r.(io.Closer); ok {
-		_ = closer.Close()
-	}
+	return !hasOrigin || partial != nil && partial.Offset == origin
+}
+
+// missingItemError reports a FETCH that succeeded without the wanted item. It
+// wraps io.EOF, which is how a caller recognises a message that is gone.
+func missingItemError(text string) error {
+	return &imap.Error{Type: imap.ErrorTypeProtocol, Text: text, Err: io.EOF}
 }
 
 func isUnknownCTE(err error) bool {
@@ -191,11 +243,14 @@ func isUnknownCTE(err error) bool {
 	return ie != nil && strings.EqualFold(string(ie.Code), string(imap.CodeUnknownCTE))
 }
 
-func readFetchLiteral(r io.Reader) ([]byte, error) {
+// readFetchLiteral reads r, which is nil for a NIL value. A failed read leaves
+// the decoder failed and so ends the command, which reports the error.
+func readFetchLiteral(r io.Reader) []byte {
 	if r == nil {
-		return nil, nil
+		return nil
 	}
-	return io.ReadAll(r)
+	b, _ := io.ReadAll(r)
+	return b
 }
 
 func (c *Client) fetchBinaryFallback(ctx context.Context, byUID bool, id uint32, section *imap.FetchItemBinarySection) (*BinaryFetchData, error) {
@@ -204,31 +259,18 @@ func (c *Client) fetchBinaryFallback(ctx context.Context, byUID bool, id uint32,
 		Partial: section.Partial,
 		Peek:    true,
 	}
-	var cmd *FetchCommand
-	if byUID {
-		cmd = c.FetchUID(imap.UIDSetNum(imap.UID(id)), nil, body)
-	} else {
-		cmd = c.Fetch(imap.SeqSetNum(imap.SeqNum(id)), nil, body)
-	}
-	var (
-		raw     []byte
-		found   bool
-		readErr error
-	)
-	err := cmd.readAll(ctx, func(value imap.FetchData) {
-		if section, ok := value.(*imap.FetchDataBodySection); ok && !found {
-			found = true
-			raw, readErr = readFetchLiteral(section.Literal)
+	raw, found, err := fetchOne(ctx, c, byUID, id, body, func(_ imap.FetchDataKey, value imap.FetchData) ([]byte, bool) {
+		got, ok := value.(*imap.FetchDataBodySection)
+		if !ok || got.Specifier != "" || !sameSection(body.Part, body.Partial, got.Part, got.Origin, got.HasOrigin) {
+			return nil, false
 		}
+		return readFetchLiteral(got.Literal), true
 	})
 	if err != nil {
 		return nil, err
 	}
-	if readErr != nil {
-		return nil, readErr
-	}
 	if !found {
-		return nil, &imap.Error{Type: imap.ErrorTypeProtocol, Text: "BODY fetch returned no body section"}
+		return nil, missingItemError("BODY fetch returned no body section")
 	}
 	encoded, headers := splitMIMEHeaders(raw)
 	cte := headerValue(headers, "Content-Transfer-Encoding")
@@ -306,7 +348,8 @@ type BinaryFetchSizeOptions struct {
 }
 
 // FetchBinarySize requests BINARY.SIZE for one message part.
-// BINARY, RFC 3516 section 4.2. A nil options pointer selects the defaults.
+// BINARY, RFC 3516 section 4.2. A nil options pointer selects the defaults. A
+// missing size is reported as [Client.FetchBinary] reports a missing section.
 func (c *Client) FetchBinarySize(ctx context.Context, seqNum imap.SeqNum, part []int, options *BinaryFetchSizeOptions) (int64, error) {
 	return c.fetchBinarySize(ctx, false, uint32(seqNum), part, options)
 }
@@ -327,25 +370,20 @@ func (c *Client) fetchBinarySize(ctx context.Context, byUID bool, id uint32, par
 	if !c.Supports("BINARY") {
 		return 0, capabilityError("BINARY.SIZE", "BINARY")
 	}
-	item := &imap.FetchItemBinarySectionSize{Part: part}
-	var cmd *FetchCommand
-	if byUID {
-		cmd = c.FetchUID(imap.UIDSetNum(imap.UID(id)), nil, item)
-	} else {
-		cmd = c.Fetch(imap.SeqSetNum(imap.SeqNum(id)), nil, item)
+	wireSection := imapwire.BodySection{Part: make([]uint32, len(part))}
+	for i, n := range part {
+		wireSection.Part[i] = uint32(n)
 	}
-	var size int64
-	found := false
-	err := cmd.readAll(ctx, func(value imap.FetchData) {
-		if v, ok := value.(imap.FetchDataBinarySectionSize); ok && !found {
-			size, found = int64(v), true
-		}
+	wantKey := formatSectionKey("BINARY.SIZE", &wireSection)
+	size, found, err := fetchOne(ctx, c, byUID, id, &imap.FetchItemBinarySectionSize{Part: part}, func(key imap.FetchDataKey, value imap.FetchData) (int64, bool) {
+		got, ok := value.(imap.FetchDataBinarySectionSize)
+		return int64(got), ok && strings.EqualFold(string(key), wantKey)
 	})
 	if err != nil {
 		return 0, err
 	}
 	if !found {
-		return 0, &imap.Error{Type: imap.ErrorTypeProtocol, Text: "BINARY.SIZE missing from FETCH response"}
+		return 0, missingItemError("BINARY.SIZE missing from FETCH response")
 	}
 	return size, nil
 }

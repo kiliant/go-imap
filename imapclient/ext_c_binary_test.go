@@ -48,6 +48,9 @@ func TestFetchBinaryReadsWholeResponse(t *testing.T) {
 	byUID := func(ctx context.Context, c *Client) (string, error) {
 		return content(c.FetchBinaryUID(ctx, 42, section, nil))
 	}
+	partial := func(ctx context.Context, c *Client) (string, error) {
+		return content(c.FetchBinary(ctx, 5, &imap.FetchItemBinarySection{Part: []int{1}, Partial: &imap.SectionPartial{Offset: 3, Size: 3}}, nil))
+	}
 	sizeByUID := func(ctx context.Context, c *Client) (string, error) {
 		size, err := c.FetchBinarySizeUID(ctx, 42, []int{1}, nil)
 		return fmt.Sprint(size), err
@@ -67,6 +70,22 @@ func TestFetchBinaryReadsWholeResponse(t *testing.T) {
 		{"other message first", binary, byUID, "* 3 FETCH (FLAGS (\\Seen))\r\n* 5 FETCH (UID 42 BINARY[1] ~{3}\r\nabc)\r\n", "abc"},
 		{"other message last", binary, byUID, "* 5 FETCH (UID 42 BINARY[1] ~{3}\r\nabc)\r\n* 3 FETCH (FLAGS (\\Seen))\r\n", "abc"},
 		{"repeated literal", binary, bySeq, "* 5 FETCH (BINARY[1] ~{3}\r\nabc)\r\n* 5 FETCH (BINARY[1] ~{3}\r\nxyz)\r\n", "abc"},
+		// A UID FETCH claims every FETCH response, so content that arrives
+		// for another message must not be taken for the wanted one.
+		{"content of other message first", binary, byUID, "* 6 FETCH (UID 43 BINARY[1] ~{3}\r\nxyz)\r\n* 5 FETCH (UID 42 BINARY[1] ~{3}\r\nabc)\r\n", "abc"},
+		{"content of other message first, UID after literal", binary, byUID, "* 6 FETCH (BINARY[1] ~{3}\r\nxyz UID 43)\r\n* 5 FETCH (BINARY[1] ~{3}\r\nabc UID 42)\r\n", "abc"},
+		{"content of other message last", binary, byUID, "* 5 FETCH (BINARY[1] ~{3}\r\nabc UID 42)\r\n* 6 FETCH (BINARY[1] ~{3}\r\nxyz UID 43)\r\n", "abc"},
+		{"same sequence number after expunge", binary, byUID, "* 5 FETCH (UID 41 FLAGS ())\r\n* 5 EXPUNGE\r\n* 5 FETCH (BINARY[1] ~{3}\r\nabc UID 42)\r\n", "abc"},
+		{"UID before two literals", binary, byUID, "* 6 FETCH (UID 43 BODY[2] {2}\r\nno BINARY[1] ~{3}\r\nxyz)\r\n* 5 FETCH (UID 42 BODY[2] {2}\r\nno BINARY[1] ~{3}\r\nabc)\r\n", "abc"},
+		{"no UID", binary, byUID, "* 5 FETCH (BINARY[1] ~{3}\r\nabc)\r\n", "abc"},
+		{"no UID, then the right one", binary, byUID, "* 6 FETCH (BINARY[1] ~{3}\r\nxyz)\r\n* 5 FETCH (UID 42 BINARY[1] ~{3}\r\nabc)\r\n", "abc"},
+		{"other section first", binary, bySeq, "* 5 FETCH (BINARY[2] ~{3}\r\nxyz BINARY[1]<0> ~{3}\r\nxyz BINARY[1] ~{3}\r\nabc)\r\n", "abc"},
+		{"other partial first", binary, partial, "* 5 FETCH (BINARY[1]<0> ~{3}\r\nxyz)\r\n* 5 FETCH (BINARY[1]<3> ~{3}\r\nabc)\r\n", "abc"},
+		{"partial without origin", binary, partial, "* 5 FETCH (BINARY[1] ~{3}\r\nabc)\r\n", "abc"},
+		{"fallback, content of other message first", []string{"IMAP4REV1"}, byUID, fmt.Sprintf("* 6 FETCH (UID 43 BODY[1] {3}\r\nxyz)\r\n* 5 FETCH (BODY[1] {%d}\r\n%s UID 42)\r\n", len(encoded), encoded), "abc"},
+		{"fallback, other section first", []string{"IMAP4REV1"}, bySeq, fmt.Sprintf("* 5 FETCH (BODY[1.MIME] {3}\r\nxyz BODY[1] {%d}\r\n%s)\r\n", len(encoded), encoded), "abc"},
+		{"size of other message first", binary, sizeByUID, "* 6 FETCH (UID 43 BINARY.SIZE[1] 9)\r\n* 5 FETCH (BINARY.SIZE[1] 3 UID 42)\r\n", "3"},
+		{"size of other section first", binary, sizeByUID, "* 5 FETCH (UID 42 BINARY.SIZE[2] 9 BINARY.SIZE[1] 3)\r\n", "3"},
 		{"unrequested literals", binary, bySeq, "* 5 FETCH (BODY[2] {2}\r\nno RFC822 {2}\r\nno BINARY[1] ~{3}\r\nabc BODY[2] {2}\r\nno)\r\n", "abc"},
 		{"fallback, UID after literal", []string{"IMAP4REV1"}, byUID, fmt.Sprintf("* 5 FETCH (BODY[1] {%d}\r\n%s UID 42)\r\n", len(encoded), encoded), "abc"},
 		{"fallback, other message first", []string{"IMAP4REV1"}, byUID, fmt.Sprintf("* 3 FETCH (FLAGS ())\r\n* 5 FETCH (UID 42 BODY[1] {%d}\r\n%s)\r\n", len(encoded), encoded), "abc"},
@@ -95,7 +114,8 @@ func TestFetchBinaryReadsWholeResponse(t *testing.T) {
 }
 
 // A command that ends with OK and without the requested item is an error of
-// the one error type, on every path.
+// the one error type, on every path. It wraps io.EOF, which the fallback and
+// the size methods returned bare before #243.
 func TestFetchBinaryMissingItem(t *testing.T) {
 	for _, test := range []struct {
 		name string
@@ -115,16 +135,21 @@ func TestFetchBinaryMissingItem(t *testing.T) {
 			return err
 		}},
 	} {
-		for _, responses := range []string{"", "* 3 FETCH (FLAGS ())\r\n* 4 FETCH (FLAGS ())\r\n"} {
-			t.Run(fmt.Sprintf("%s/%d bytes", test.name, len(responses)), func(t *testing.T) {
+		for _, responses := range []string{
+			"",
+			"* 3 FETCH (FLAGS ())\r\n* 4 FETCH (FLAGS ())\r\n",
+			"* 6 FETCH (UID 43 BINARY[] ~{3}\r\nxyz BODY[] {3}\r\nxyz BINARY.SIZE[] 3)\r\n",
+			"* 6 FETCH (BINARY[] ~{3}\r\nxyz BODY[] {3}\r\nxyz BINARY.SIZE[] 3 UID 43)\r\n",
+		} {
+			t.Run(fmt.Sprintf("%s/%q", test.name, responses), func(t *testing.T) {
 				c, _ := extCDial(t, func(tag, _ string) string { return responses + tag + " OK done\r\n" })
 				extCReady(c, test.caps, nil, true)
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
 				err := test.call(ctx, c)
 				var ierr *imap.Error
-				if !errors.As(err, &ierr) || ierr.Type != imap.ErrorTypeProtocol {
-					t.Fatalf("err = %v (%T), want a protocol error", err, err)
+				if !errors.As(err, &ierr) || ierr.Type != imap.ErrorTypeProtocol || !errors.Is(err, io.EOF) {
+					t.Fatalf("err = %v (%T), want a protocol error that wraps io.EOF", err, err)
 				}
 			})
 		}
@@ -175,9 +200,6 @@ func TestFetchBinaryEmptyFetchIsProtocolError(t *testing.T) {
 	var ie *imap.Error
 	if !errors.As(err, &ie) {
 		t.Fatalf("err = %v (%T), want *imap.Error", err, err)
-	}
-	if errors.Is(err, io.EOF) {
-		t.Fatal("bare io.EOF must not be returned")
 	}
 }
 
@@ -303,5 +325,47 @@ func TestFetchBinarySizeRejectsZeroID(t *testing.T) {
 	}
 	if len(server.Lines()) != 0 {
 		t.Fatalf("sent: %q", server.Lines())
+	}
+}
+
+// Two concurrent UID commands whose answers arrive in the other order must not
+// get each other's content.
+func TestFetchBinaryConcurrentOutOfOrder(t *testing.T) {
+	tags := make(chan string, 2)
+	c, _ := extCDial(t, func(tag, _ string) string {
+		tags <- tag
+		if len(tags) < 2 {
+			return ""
+		}
+		first, second := <-tags, <-tags
+		return "* 6 FETCH (BINARY[] ~{3}\r\nxyz UID 43)\r\n" + second + " OK done\r\n" +
+			"* 5 FETCH (BINARY[] ~{3}\r\nabc UID 42)\r\n" + first + " OK done\r\n"
+	})
+	extCReady(c, []string{"IMAP4REV1", "BINARY"}, nil, true)
+	ctx := extCContext(t)
+	type result struct {
+		data *BinaryFetchData
+		err  error
+	}
+	fetch := func(uid imap.UID) chan result {
+		done := make(chan result, 1)
+		go func() {
+			data, err := c.FetchBinaryUID(ctx, uid, nil, nil)
+			done <- result{data, err}
+		}()
+		return done
+	}
+	first := fetch(42)
+	for len(tags) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	second := fetch(43)
+	if got := <-first; got.err != nil || string(got.data.Content) != "abc" {
+		t.Errorf("UID 42 = %+v, want abc", got)
+	}
+	// The first command claims the second one's response: a UID FETCH cannot
+	// know in advance whose it is. The loss has to be reported.
+	if got := <-second; !errors.Is(got.err, io.EOF) {
+		t.Errorf("UID 43 = %+v, want an error that wraps io.EOF", got)
 	}
 }
