@@ -3,7 +3,6 @@ package imapclient
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"io"
 	"mime/quotedprintable"
@@ -106,44 +105,79 @@ func (c *Client) fetchBinary(ctx context.Context, byUID bool, id uint32, section
 	} else {
 		cmd = c.Fetch(imap.SeqSetNum(imap.SeqNum(id)), nil, &req)
 	}
-	msg, err := cmd.Next(ctx)
+	var (
+		content []byte
+		found   bool
+		readErr error
+	)
+	err := cmd.readAll(ctx, func(value imap.FetchData) {
+		if section, ok := value.(*imap.FetchDataBinarySection); ok && !found {
+			found = true
+			content, readErr = readFetchLiteral(section.Literal)
+		}
+	})
+	// The tagged result comes first: some servers answer with a FETCH that lacks
+	// BINARY and then tag NO [UNKNOWN-CTE] (RFC 3516 section 4.1).
 	if err != nil {
-		// Drain completion so a NO [UNKNOWN-CTE] is visible on Wait.
-		waitErr := cmd.Wait(ctx)
-		if options.allowFallback() && isUnknownCTE(waitErr) {
-			return c.fetchBinaryFallback(ctx, byUID, id, &req)
-		}
-		if waitErr != nil {
-			return nil, waitErr
-		}
-		// Tagged OK with no FETCH is not a successful BINARY response; do not
-		// surface a bare io.EOF to callers that expect *imap.Error.
-		if errors.Is(err, io.EOF) {
-			return nil, &imap.Error{Type: imap.ErrorTypeProtocol, Text: "BINARY fetch returned no message data"}
-		}
-		return nil, err
-	}
-	content, err := readBinarySection(msg)
-	if err != nil {
-		// Some servers answer with a FETCH that lacks BINARY and then tag
-		// NO [UNKNOWN-CTE]. Prefer the tagged code over the parse error so the
-		// documented fallback still runs (RFC 3516 section 4.1).
-		waitErr := cmd.Wait(ctx)
-		if options.allowFallback() && isUnknownCTE(waitErr) {
-			return c.fetchBinaryFallback(ctx, byUID, id, &req)
-		}
-		if waitErr != nil {
-			return nil, waitErr
-		}
-		return nil, err
-	}
-	if err := cmd.Wait(ctx); err != nil {
 		if options.allowFallback() && isUnknownCTE(err) {
 			return c.fetchBinaryFallback(ctx, byUID, id, &req)
 		}
 		return nil, err
 	}
+	if readErr != nil {
+		return nil, readErr
+	}
+	if !found {
+		return nil, &imap.Error{Type: imap.ErrorTypeProtocol, Text: "BINARY fetch returned no BINARY section"}
+	}
 	return &BinaryFetchData{Content: content}, nil
+}
+
+// readAll reads cmd to its end, passes every item value to visit and returns
+// the result of the command. visit may read a value's literal; readAll closes
+// each one afterwards.
+//
+// A method that wants one item still has to read everything. A streamed literal
+// splits a response into several values, and other responses can arrive while
+// the command runs. The reader goroutine waits until each value is taken, so
+// waiting for the command without reading them would never end.
+//
+// If ctx ends first, the connection is closed, as [Command.Wait] does. This
+// also ends a read of a literal that the server stopped sending.
+func (cmd *FetchCommand) readAll(ctx context.Context, visit func(imap.FetchData)) error {
+	stop := context.AfterFunc(ctx, func() { _ = cmd.Wait(ctx) })
+	defer stop()
+	for {
+		msg, err := cmd.Next(ctx)
+		if err != nil {
+			return cmd.Wait(ctx)
+		}
+		for _, values := range msg.Items {
+			for _, value := range values {
+				visit(value)
+				closeFetchLiteral(value)
+			}
+		}
+	}
+}
+
+// closeFetchLiteral discards what is left of value's literal, if it has one.
+// An error needs no handling here: it also ends the command.
+func closeFetchLiteral(value imap.FetchData) {
+	var r io.Reader
+	switch v := value.(type) {
+	case *imap.FetchDataBodySection:
+		r = v.Literal
+	case *imap.FetchDataBinarySection:
+		r = v.Literal
+	case *imap.FetchDataLiteral:
+		r = v.Literal
+	case *imap.FetchDataRaw:
+		r = v.Reader
+	}
+	if closer, ok := r.(io.Closer); ok {
+		_ = closer.Close()
+	}
 }
 
 func isUnknownCTE(err error) bool {
@@ -157,26 +191,9 @@ func isUnknownCTE(err error) bool {
 	return ie != nil && strings.EqualFold(string(ie.Code), string(imap.CodeUnknownCTE))
 }
 
-func readBinarySection(msg *imap.FetchMessageData) ([]byte, error) {
-	if msg == nil {
-		return nil, &imap.Error{Type: imap.ErrorTypeProtocol, Text: "BINARY fetch returned no message data"}
-	}
-	for _, values := range msg.Items {
-		for _, value := range values {
-			if bin, ok := value.(*imap.FetchDataBinarySection); ok {
-				return readFetchLiteral(bin.Literal)
-			}
-		}
-	}
-	return nil, &imap.Error{Type: imap.ErrorTypeProtocol, Text: "BINARY fetch response contained no BINARY section"}
-}
-
 func readFetchLiteral(r io.Reader) ([]byte, error) {
 	if r == nil {
 		return nil, nil
-	}
-	if c, ok := r.(io.Closer); ok {
-		defer c.Close()
 	}
 	return io.ReadAll(r)
 }
@@ -193,47 +210,36 @@ func (c *Client) fetchBinaryFallback(ctx context.Context, byUID bool, id uint32,
 	} else {
 		cmd = c.Fetch(imap.SeqSetNum(imap.SeqNum(id)), nil, body)
 	}
-	msg, err := cmd.Next(ctx)
+	var (
+		raw     []byte
+		found   bool
+		readErr error
+	)
+	err := cmd.readAll(ctx, func(value imap.FetchData) {
+		if section, ok := value.(*imap.FetchDataBodySection); ok && !found {
+			found = true
+			raw, readErr = readFetchLiteral(section.Literal)
+		}
+	})
 	if err != nil {
-		_ = cmd.Wait(ctx)
 		return nil, err
 	}
-	raw, headers, err := readBodySectionWithHeaders(msg)
-	if err != nil {
-		_ = cmd.Wait(ctx)
-		return nil, err
+	if readErr != nil {
+		return nil, readErr
 	}
-	if err := cmd.Wait(ctx); err != nil {
-		return nil, err
+	if !found {
+		return nil, &imap.Error{Type: imap.ErrorTypeProtocol, Text: "BODY fetch returned no body section"}
 	}
+	encoded, headers := splitMIMEHeaders(raw)
 	cte := headerValue(headers, "Content-Transfer-Encoding")
-	decoded, err := decodeTransferEncoding(raw, cte)
+	decoded, err := decodeTransferEncoding(encoded, cte)
 	if err != nil {
 		return nil, &imap.Error{Type: imap.ErrorTypeProtocol, Text: "BINARY fallback CTE decode failed", Err: err}
 	}
 	return &BinaryFetchData{Content: decoded, FellBack: true, CTE: cte}, nil
 }
 
-func readBodySectionWithHeaders(msg *imap.FetchMessageData) (body []byte, headers string, err error) {
-	if msg == nil {
-		return nil, "", &imap.Error{Type: imap.ErrorTypeProtocol, Text: "BODY fetch returned no message data"}
-	}
-	for _, values := range msg.Items {
-		for _, value := range values {
-			switch v := value.(type) {
-			case *imap.FetchDataBodySection:
-				raw, err := readFetchLiteral(v.Literal)
-				if err != nil {
-					return nil, "", err
-				}
-				return splitMIMEHeaders(raw)
-			}
-		}
-	}
-	return nil, "", &imap.Error{Type: imap.ErrorTypeProtocol, Text: "BODY fetch response contained no body section"}
-}
-
-func splitMIMEHeaders(raw []byte) (body []byte, headers string, err error) {
+func splitMIMEHeaders(raw []byte) (body []byte, headers string) {
 	// When the section is the whole message, headers precede the body.
 	// Part fetches of a leaf often return body octets only; CTE then has to
 	// come from a separate HEADER fetch — callers of the fallback for a
@@ -241,12 +247,12 @@ func splitMIMEHeaders(raw []byte) (body []byte, headers string, err error) {
 	// blank-line separator, split; otherwise treat everything as body.
 	text := string(raw)
 	if i := strings.Index(text, "\r\n\r\n"); i >= 0 {
-		return raw[i+4:], text[:i], nil
+		return raw[i+4:], text[:i]
 	}
 	if i := strings.Index(text, "\n\n"); i >= 0 {
-		return raw[i+2:], text[:i], nil
+		return raw[i+2:], text[:i]
 	}
-	return raw, "", nil
+	return raw, ""
 }
 
 func headerValue(headers, name string) string {
@@ -328,22 +334,14 @@ func (c *Client) fetchBinarySize(ctx context.Context, byUID bool, id uint32, par
 	} else {
 		cmd = c.Fetch(imap.SeqSetNum(imap.SeqNum(id)), nil, item)
 	}
-	msg, err := cmd.Next(ctx)
-	if err != nil {
-		_ = cmd.Wait(ctx)
-		return 0, err
-	}
 	var size int64
 	found := false
-	for _, values := range msg.Items {
-		for _, value := range values {
-			if v, ok := value.(imap.FetchDataBinarySectionSize); ok {
-				size = int64(v)
-				found = true
-			}
+	err := cmd.readAll(ctx, func(value imap.FetchData) {
+		if v, ok := value.(imap.FetchDataBinarySectionSize); ok && !found {
+			size, found = int64(v), true
 		}
-	}
-	if err := cmd.Wait(ctx); err != nil {
+	})
+	if err != nil {
 		return 0, err
 	}
 	if !found {

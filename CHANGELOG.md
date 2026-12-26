@@ -38,6 +38,16 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
 
 #### Fixed
 
+- **imapclient:** `FetchBinary`, `FetchBinaryUID`, `FetchBinarySize` and
+  `FetchBinarySizeUID` no longer block until the context ends, and lose the
+  connection, when the server sends more than one value. A UID or FLAGS item
+  after the BINARY literal was enough, and so was a FETCH response for another
+  message during the UID forms. The BODY[] fallback of `FetchBinary` had the
+  same problem. `FetchBinary` and `FetchBinaryUID` also return when the context
+  ends while the server withholds the rest of a literal. If the server reports
+  OK without the requested item, all four now return an `*imap.Error`; the size
+  methods and the fallback could return a bare `io.EOF`. No exported signature
+  changes. (#243)
 - **imapclient:** after ENABLE UIDONLY (RFC 9586), message data arrives.
   A server then sends UIDFETCH responses in place of FETCH, and the client
   discarded them: `FetchUID`, `FetchUIDSync` and `FetchUIDPartial` ended
