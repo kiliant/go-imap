@@ -116,7 +116,7 @@ func readFetchResponse(dec *imapwire.Decoder, seqNum imap.SeqNum, uid imap.UID, 
 			if !dec.ExpectSP() {
 				return dec.Err()
 			}
-			literal, wait, err := readFetchLiteral(dec, adapt, true)
+			literal, wait, err := readFetchLiteral(dec, adapt)
 			if err != nil {
 				return fmt.Errorf("FETCH %s: %w", key, err)
 			}
@@ -172,7 +172,7 @@ func readFetchResponse(dec *imapwire.Decoder, seqNum imap.SeqNum, uid imap.UID, 
 			}
 			value = imap.FetchDataRFC822Size(n)
 		case "RFC822", "RFC822.HEADER", "RFC822.TEXT":
-			literal, wait, err := readFetchLiteral(dec, adapt, false)
+			literal, wait, err := readFetchLiteral(dec, adapt)
 			if err != nil {
 				return err
 			}
@@ -280,20 +280,18 @@ func readFetchResponse(dec *imapwire.Decoder, seqNum imap.SeqNum, uid imap.UID, 
 	return emitNow()
 }
 
-func readFetchLiteral(dec *imapwire.Decoder, adapt LiteralAdapter, allowNil bool) (io.Reader, func(), error) {
+// readFetchLiteral decodes the value of a body section, BINARY or RFC822 item.
+// The grammar has nstring for all of them (RFC 3501 section 9, RFC 3516 section
+// 7), so a server may also send a quoted string or NIL. These are complete in
+// memory, and only a literal goes through adapt.
+func readFetchLiteral(dec *imapwire.Decoder, adapt LiteralAdapter) (io.Reader, func(), error) {
 	lr, ok := dec.Literal()
 	if !ok {
-		if !allowNil {
+		var value string
+		if !dec.ExpectNString(&value, nil) {
 			return nil, nil, dec.Err()
 		}
-		var token string
-		if !dec.ExpectAtom(&token) {
-			return nil, nil, dec.Err()
-		}
-		if !strings.EqualFold(token, "NIL") {
-			return nil, nil, fmt.Errorf("value is neither literal nor NIL")
-		}
-		return strings.NewReader(""), nil, nil
+		return strings.NewReader(value), nil, nil
 	}
 	if adapt != nil {
 		reader, wait := adapt(lr)
