@@ -119,10 +119,10 @@ func (c *Client) Fetch(set imap.SeqSet, options *FetchOptions, items ...imap.Fet
 // server's sequence number; include [imap.FetchItemUID] when the UID is needed
 // in the returned data. After ENABLE UIDONLY (RFC 9586) there is no sequence
 // number, SeqNum is zero, and the UID is always in the returned data. Next then
-// yields the responses for UIDs in set; any other is unsolicited and goes to
-// [UnilateralDataHandler.Fetch]. If set contains "*", Next yields all of them,
-// because only the server knows which UID "*" is. A nil options pointer selects
-// the defaults.
+// yields the responses for UIDs in set; any other goes to
+// [UnilateralDataHandler.Fetch], unless another in-flight command claims it. If
+// set contains "*", Next yields all of them, because only the server knows
+// which UID "*" is. A nil options pointer selects the defaults.
 func (c *Client) FetchUID(set imap.UIDSet, options *FetchOptions, items ...imap.FetchItem) *FetchCommand {
 	return c.fetch("UID FETCH", set.String(), claimUIDFetch(set), items)
 }

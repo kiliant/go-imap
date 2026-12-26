@@ -1551,10 +1551,11 @@ calls returned no data before.
   section splits a response into several values, and with SeqNum zero only the
   UID says which message a later one belongs to.
 - A UID FETCH command claims the UIDFETCH responses for the UIDs in its set.
-  The others are unsolicited and go to `UnilateralDataHandler.Fetch`. A caller
-  that read other messages' changes from the results of a UID FETCH therefore
-  needs the handler after ENABLE UIDONLY. A set the client cannot evaluate,
-  today one containing "*", claims all of them. FETCH responses to a UID FETCH are still all claimed, as before: a
+  Any other goes to `UnilateralDataHandler.Fetch`, unless another in-flight
+  command claims it. A caller that read other messages' changes from the
+  results of a UID FETCH therefore needs the handler after ENABLE UIDONLY. A
+  set the client cannot evaluate, today one containing "*", claims all of
+  them. FETCH responses to a UID FETCH are still all claimed, as before: a
   sequence number does not say whether the message is in the set.
 - A response that names UID 0, or whose UID item contradicts its own number,
   fails the connection when it is decoded. Nothing says which message its other
