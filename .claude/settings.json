@@ -33,7 +33,11 @@
       "Bash(podman machine start:*)"
     ],
     "ask": [
-      "Bash(git push:*)",
+      "Bash(git push *--force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git push *--mirror*)",
       "Bash(podman rm:*)",
       "Bash(podman rmi:*)",
       "Bash(podman system prune:*)",
