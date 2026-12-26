@@ -207,7 +207,8 @@ type PartialFetchOptions struct {
 // FetchPartial issues FETCH with the PARTIAL modifier. PARTIAL, RFC 9394
 // section 3.3. Sequence-number FETCH with PARTIAL is allowed by the RFC's
 // fetch-modifier production; prefer [Client.FetchUIDPartial] when paging a
-// UID set of unknown size.
+// UID set of unknown size. Next yields the same responses as for
+// [Client.Fetch], also if set contains "*".
 func (c *Client) FetchPartial(set imap.SeqSet, options *PartialFetchOptions, items ...imap.FetchItem) *FetchCommand {
 	return c.fetchPartial("FETCH", set.String(), claimSeqFetch(set), options, items)
 }

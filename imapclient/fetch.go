@@ -111,6 +111,12 @@ type FetchOptions struct {
 // Fetch issues FETCH for a sequence-number set. To fetch by UID, use
 // [Client.FetchUID]; the distinct methods make mixing the two address spaces
 // impossible at the call site. A nil options pointer selects the defaults.
+//
+// Next yields the FETCH responses for the messages in set; any other goes to
+// [UnilateralDataHandler.Fetch], unless another in-flight command claims it. If
+// set contains "*", Next yields all of them, because only the server knows
+// which message "*" is. A flag update for a message outside set can then be
+// among them.
 func (c *Client) Fetch(set imap.SeqSet, options *FetchOptions, items ...imap.FetchItem) *FetchCommand {
 	return c.fetch("FETCH", set.String(), claimSeqFetch(set), items)
 }
@@ -137,10 +143,17 @@ func (resp *untaggedResponse) isFetch() bool {
 // fetchClaim decides whether a FETCH-type command owns a message data response.
 type fetchClaim func(resp *untaggedResponse) bool
 
-// claimSeqFetch claims FETCH responses for the messages in set.
+// claimSeqFetch claims the FETCH responses for the messages in set. What "*"
+// stands for is known only to the server, and it can be below the other end of
+// its range: "9:*" selects message 5 if that is the last one. A set containing
+// "*" therefore claims every FETCH response.
 func claimSeqFetch(set imap.SeqSet) fetchClaim {
+	// The reader goroutine consults the set after the command method returned,
+	// when the caller may reuse its slice.
+	set = slices.Clone(set)
+	dynamic := set.Dynamic()
 	return func(resp *untaggedResponse) bool {
-		return resp.hasNum && resp.name == "FETCH" && set.Contains(imap.SeqNum(resp.number))
+		return resp.hasNum && resp.name == "FETCH" && (dynamic || set.Contains(imap.SeqNum(resp.number)))
 	}
 }
 

@@ -202,10 +202,13 @@ func rangeFromBounds[N numType](lo, hi uint32, dynamic bool) NumRange[N] {
 
 // Contains reports whether n is a member of the set.
 //
-// "*" is treated as the largest representable number, so for a dynamic set the
-// result is an upper bound on the true membership: "5:*" reports true for any
-// n >= 5 even if the mailbox holds fewer messages. Test [NumSet.Dynamic] first
-// when that matters. Zero is never a member.
+// "*" is treated as the largest representable number, because only the server
+// knows the largest number in use. For a dynamic set the result can therefore
+// be wrong both ways. "5:*" reports true for any n >= 5, even if the mailbox
+// holds fewer messages. It reports false for any n < 5, although a range with
+// "*" always includes the last message (RFC 3501 section 6.4.8), whose number
+// can be lower. Test [NumSet.Dynamic] first when that matters. Zero is never a
+// member.
 func (s NumSet[N]) Contains(n N) bool {
 	if n == 0 {
 		return false

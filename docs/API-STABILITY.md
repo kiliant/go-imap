@@ -1682,3 +1682,25 @@ flag updates make calls of their own, and the documentation of
 - Before a UID EXPUNGE whose set exceeds the limit, the framework calls
   `SelectedMailbox.Search` for the \Deleted messages in it, because only those
   count. Search is part of every selected mailbox, so this adds no obligation.
+
+### A FETCH set containing "*" claims every FETCH response — 2026-12-26 (#242)
+
+`Fetch`, `FetchSync` and `FetchPartial` claimed the FETCH responses whose
+number `SeqSet.Contains` accepts, and `Contains` reads "*" as 4294967295. The
+answer to `FETCH *` therefore went to `UnilateralDataHandler.Fetch`, or
+nowhere, and the command ended with OK and no data.
+
+A set containing "*" now claims every FETCH response, which is the rule
+`FetchUID` already follows. No exported signature changes.
+
+**Delivery, which freezes with the release that ships it:** while such a
+command is in flight, a FETCH response for a message outside the set is
+delivered to the command and not to the handler. Losing the requested message
+without an error is worse than delivering one that was not asked for. The
+client could guess what "*" is from EXISTS and EXPUNGE, but the server
+evaluates the set when it runs the command, and the client cannot tell which
+updates it had counted by then. Sets without "*" are claimed as before.
+
+`NumSet.Contains` keeps its behaviour. Its documentation called the result for
+a dynamic set an upper bound, which is wrong: the last message can lie below
+the other end of the range.

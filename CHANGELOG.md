@@ -54,6 +54,18 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
   `StoreOptions.Silent`, `SyncStoreOptions.Silent`,
   `NotifyFilter.MessageNewFetchItems`, `UnilateralDataHandler.Fetch`,
   `UnilateralDataHandler.Vanished` and `Client.UIDOnlyEnabled`. (#229)
+- **imapclient:** `Fetch`, `FetchSync` and `FetchPartial` return the last
+  message when `*` selects it, as in `FETCH *`. The data went to
+  `UnilateralDataHandler.Fetch`, or was dropped without a handler, and the
+  command ended without data or an error. A set such as `9:*` had the same
+  problem in a mailbox with fewer messages. The client cannot know which
+  message `*` is, so a command whose set contains it now yields every FETCH
+  response that arrives, as `FetchUID` already did. A flag update for another
+  message can be among them; it no longer reaches the handler while such a
+  command runs. The three methods also no longer read the caller's set after
+  they return. No exported signature changes. Updated documentation: these
+  methods and `NumSet.Contains`, which wrongly called its result for a set with
+  `*` an upper bound. (#242)
 
 ### Server module — `github.com/kiliant/go-imap/imapserver`
 
