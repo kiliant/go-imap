@@ -439,6 +439,11 @@ func handleThread(ctx context.Context, c *conn, command *queuedCommand) error {
 	if !ok {
 		return c.writeBad(command.tag, "THREAD is not available")
 	}
+	// Threading looks at the whole mailbox, whatever the criteria select
+	// (RFC 9738 section 3.3).
+	if c.exceedsMessageLimit(ctx, len(c.state.selected.uids), false) {
+		return writeBackendError(c, command.tag, command.name, c.messageLimitRefusal(0, "the mailbox is too large to thread"))
+	}
 	criteria, err := applySearchFilters(ctx, c, args.criteria)
 	if err != nil {
 		return writeBackendError(c, command.tag, command.name, err)

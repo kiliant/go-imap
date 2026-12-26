@@ -31,6 +31,9 @@ and `docs/RFC-COVERAGE.md` read `done` for capabilities they affect:
    Nothing is implemented from an unverified source; if a published RFC adds
    them, they become an additive `imap.SearchCriteria` type then.
 
+   **Correction (2026-12-26, #194):** a published RFC does define them:
+   RFC 9738 (MESSAGELIMIT), section 3.2. They are now `imap.SearchUIDBound`.
+
 ## Found while doing it
 
 - **ALERT was dropped too.** The INPROGRESS gap was one case of a general

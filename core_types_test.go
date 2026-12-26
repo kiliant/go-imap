@@ -24,6 +24,7 @@ func TestOpenSetExtensionItems(t *testing.T) {
 		SearchWithin{Key: SearchWithinKeyYounger, Seconds: 60},
 		SearchModSeq{ModSeq: 42},
 		SearchObjectID{Key: SearchObjectIDKeyEmail, Value: "id"},
+		SearchUIDBound{Key: SearchUIDBoundKeyBefore, UID: 42},
 		SearchDate{Key: SearchDateKeySavedSince},
 		SearchFuzzy{Criteria: SearchString{Key: SearchKeySubject, Value: "subject"}},
 		SearchKeyword("FUTURE-KEY"),
@@ -36,7 +37,7 @@ func TestOpenSetExtensionItems(t *testing.T) {
 		StatusItemDeletedStorage,
 		StatusItemKeyword("FUTURE-ITEM"),
 	}
-	if len(fetchItems) != 8 || len(criteria) != 8 || len(statusItems) != 6 {
+	if len(fetchItems) != 8 || len(criteria) != 9 || len(statusItems) != 6 {
 		t.Fatal("open-set compile-time coverage was unexpectedly changed")
 	}
 }

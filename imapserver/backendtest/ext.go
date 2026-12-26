@@ -304,6 +304,28 @@ func runExtensions(t *testing.T, harness *Harness) {
 		}
 	})
 
+	t.Run("command-limits-are-answerable", func(t *testing.T) {
+		instance, session := newSession(t, harness)
+		defer closeSession(t, instance, session)
+		limits, ok := session.(imapserver.CommandLimitSession)
+		if !ok {
+			t.Skip("backend does not implement CommandLimitSession")
+		}
+		if !capabilityAllowed(instance, session, "MESSAGELIMIT") && !capabilityAllowed(instance, session, "SAVELIMIT") {
+			t.Skip("backend filters MESSAGELIMIT and SAVELIMIT")
+		}
+		// The framework keeps the session alive without a limit when this fails,
+		// so a backend that always fails would silently run unlimited.
+		result, err := limits.CommandLimits(context.Background(), nil)
+		if err != nil {
+			t.Fatalf("CommandLimits: %v", err)
+		}
+		// RFC 9738 section 3 only recommends this minimum.
+		if result != nil && result.Messages != 0 && result.Messages < 1000 {
+			t.Logf("the limit of %d messages is lower than the recommended minimum of 1000", result.Messages)
+		}
+	})
+
 	t.Run("acl-round-trips", func(t *testing.T) {
 		instance, session := newSession(t, harness)
 		defer closeSession(t, instance, session)

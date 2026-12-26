@@ -46,6 +46,9 @@ func TestBackendInterfaceMethodSets(t *testing.T) {
 		"CatenateSession": {
 			"ResolveCatenateURL(ctx context.Context, url string, options *CatenateOptions) (io.ReadCloser, error)",
 		},
+		"CommandLimitSession": {
+			"CommandLimits(ctx context.Context, options *CommandLimitsOptions) (*CommandLimits, error)",
+		},
 		"ComparatorSession": {
 			"Comparators(ctx context.Context, options *ComparatorOptions) (*ComparatorData, error)",
 			"SetComparator(ctx context.Context, order []string, options *ComparatorOptions) (*ComparatorResult, error)",

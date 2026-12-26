@@ -993,6 +993,17 @@ the client's FILTERS work had already escalated; and `internal/imapmessage`'s
 criterion-coverage gate was extended to express "this criterion must fail to
 evaluate" rather than exempted.
 
+#### How `imap.SearchUIDBound` satisfies (a) — 2026-12-26 (#194)
+
+UIDAFTER and UIDBEFORE (RFC 9738 section 3.2) name a UID range, so the
+framework rewrites them as `SearchUID` before any backend sees the tree. The
+guarantee is stated in the same three places as for `SearchFilter`.
+`TestUIDBoundKeysNeverReachTheBackend` drives SEARCH, SORT, THREAD, ESEARCH on
+the selection and ESEARCH on named mailboxes. It gives each of them both keys,
+at the top level, under `NOT`, `OR` and `FUZZY`, and inside a filter the backend
+returns. `NewSearchQuery` performs the same rewrite.
+`TestEveryUIDBoundKeyIsRewritten` fails if a key is accepted without a rewrite.
+
 #### The next one
 
 RFC 5257 (ANNOTATE) adds an `ANNOTATION` search key — the identical shape, on the
@@ -1611,3 +1622,63 @@ calls returned no data before.
 - A response that names UID 0, or whose UID item contradicts its own number,
   fails the connection when it is decoded. Nothing says which message its other
   items describe. Accepting such a response later would be compatible.
+
+### Per-command message limits — 2026-12-26 (#194)
+
+RFC 9738 lets a server limit how many messages one command processes. The API
+that first carried the name described mailbox size and retention, and was
+removed before v1 (#54, A1). This is its replacement, and it reuses none of the
+removed names.
+
+**Additive:** `imapserver.CommandLimitSession` is a new optional interface with
+one method, which returns the guarded struct `CommandLimits`. In the root
+package, `imap.SearchUIDBound` with `imap.SearchUIDBoundKey` carries the search
+keys UIDAFTER and UIDBEFORE, and `imap.CodeMessageLimit` names the response
+code. A backend that does not implement the interface sees no difference.
+
+**The backend supplies a number and the framework enforces it.** Every message
+set is resolved to UIDs before a backend call, so the framework can cut it
+there. If each backend had to cut the set and report the lowest UID, the
+advertised limit would be a claim that the framework could not check, which is
+how the removed API failed.
+
+**A zero means no limit.** Section 8 requires presence to be data. The grammar
+of RFC 9738 has no zero limit, so zero can be the marker, and no separate field
+is needed.
+
+**One struct for limits per command.** A later RFC that limits something else
+per command adds a field to `CommandLimits`. MESSAGELIMIT and SAVELIMIT share
+`Messages`, with `MessagesSaveOnly` to choose between them, because RFC 9738
+section 3 has a server advertise SAVELIMIT instead of MESSAGELIMIT, not both.
+
+**When the framework asks is not promised.** It currently asks once, after
+authentication. The documentation reserves further calls during the session, so
+that a later RFC with limits per mailbox, or limits that change, can add a
+field to `CommandLimitsOptions` and use this method. Promising a single call
+would have made more calls a contract change.
+
+**The limit bounds commands, not backend calls.** Resynchronisation, NOTIFY and
+flag updates make calls of their own, and the documentation of
+`CommandLimitSession` says that these are not limited.
+
+**Frozen with the release that ships it:**
+
+- A lookup error of any kind, including a protocol error or a cancellation,
+  goes to `Options.OnError`, and the session continues without a limit.
+- A limit that is not advertised is not enforced, whether the lookup failed or
+  `CapabilityFilter` withdrew the capability.
+- A limited command processes the messages with the highest UIDs. The order in
+  which FETCH responses arrive is still the backend's choice.
+- For SEARCH, the messages that count are those the UID keys do not rule out.
+  A message outside the UID keys of the criteria is not searched.
+- When the tagged OK already carries MODIFIED or HIGHESTMODSEQ, MESSAGELIMIT is
+  sent in an untagged NO before it. RFC 9738 prescribes this for EXPUNGEISSUED
+  and says nothing about the other two.
+- SORT and MULTISEARCH are not limited. RFC 9738 section 3.3 leaves SORT to the
+  server, so a backend with a limit witnesses SORT only if it can sort a
+  mailbox of any size. The RFC does not mention MULTISEARCH, and its response
+  code could not name the mailbox that the UID belongs to.
+- RETURN (UPDATE) on a search that reached the limit is answered with NOUPDATE.
+- Before a UID EXPUNGE whose set exceeds the limit, the framework calls
+  `SelectedMailbox.Search` for the \Deleted messages in it, because only those
+  count. Search is part of every selected mailbox, so this adds no obligation.

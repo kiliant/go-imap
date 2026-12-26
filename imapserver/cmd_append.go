@@ -129,6 +129,10 @@ func (c *conn) stageAppend(ctx context.Context, first appendMessage, single bool
 		if failure == nil {
 			failure = validateAppendShape(c, count, len(message.catenate) != 0)
 		}
+		// MULTIAPPEND is atomic, so nothing is appended (RFC 9738 section 3.1).
+		if failure == nil && c.exceedsMessageLimit(ctx, count, true) {
+			failure = c.messageLimitRefusal(0, "too many messages to append")
+		}
 		// After a refusal, later messages are only drained: API-STABILITY
 		// promises no further URL resolution, and the budget is the command's.
 		payload, collectErr := c.collectAppendPayload(ctx, &message, c.server.options.Limits.MaxLiteralBytes-offset, failure != nil)

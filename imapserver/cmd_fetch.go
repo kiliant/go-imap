@@ -120,11 +120,16 @@ func handleFetch(ctx context.Context, c *conn, command *queuedCommand) error {
 		return writeBackendError(c, command.tag, command.name, err)
 	}
 	uidMode := commandUsesUIDs(command)
-	uids, _, err := resolveMessageSet(c.state.selected, args.set, uidMode)
+	uids, ordered, err := resolveMessageSet(c.state.selected, args.set, uidMode)
 	if err != nil {
 		return c.writeBad(command.tag, "invalid FETCH message set")
 	}
-	if args.partial != nil {
+	var limited *messageLimitHit
+	if args.partial == nil {
+		if ordered, limited = c.limitMessages(ctx, ordered); limited != nil {
+			uids = imap.UIDSetNum(ordered...)
+		}
+	} else {
 		if !uidMode {
 			return c.writeBad(command.tag, "PARTIAL requires UID FETCH")
 		}
@@ -138,8 +143,16 @@ func handleFetch(ctx context.Context, c *conn, command *queuedCommand) error {
 				numbers = append(numbers, uint32(uid))
 			}
 		}
+		window := partialWindow(args.partial, numbers)
+		// The client asked for a window of a certain size, so a part of it is
+		// no answer (RFC 9738 section 3.1). The messages that exist count, not
+		// the range: section 4.1 says that a mailbox within the limit is not
+		// affected.
+		if c.exceedsMessageLimit(ctx, len(window), false) {
+			return writeBackendError(c, command.tag, command.name, c.messageLimitRefusal(0, "PARTIAL range exceeds the message limit"))
+		}
 		uids = nil
-		for _, uid := range partialWindow(args.partial, numbers) {
+		for _, uid := range window {
 			uids.AddNum(imap.UID(uid))
 		}
 	}
@@ -202,7 +215,7 @@ func handleFetch(ctx context.Context, c *conn, command *queuedCommand) error {
 	if err := c.drainBeforeCompletion(command, updateAccounting{origin: origin}); err != nil {
 		return err
 	}
-	if err := c.writeTagged(command.tag, "OK", command.name+" completed"); err != nil {
+	if err := writeLimitedCompletion(c, command, limited, "", ""); err != nil {
 		return err
 	}
 	return c.drainUpdates(updateAccounting{origin: origin})

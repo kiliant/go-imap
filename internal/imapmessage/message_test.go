@@ -271,6 +271,7 @@ func TestMatchEverySearchCriterionType(t *testing.T) {
 		{"SearchSavedResult", imap.SearchSavedResult{}},
 		{"SearchWithin", imap.SearchWithin{Key: imap.SearchWithinKeyYounger, Seconds: 3600}},
 		{"SearchObjectID", imap.SearchObjectID{Key: imap.SearchObjectIDKeyEmail, Value: "email_1"}},
+		{"SearchUIDBound", imap.SearchUIDBound{Key: imap.SearchUIDBoundKeyAfter, UID: 43}},
 		{"SearchModSeq", imap.SearchModSeq{ModSeq: 100, EntryName: "/flags/\\draft", EntryType: imap.SearchModSeqMetadataAll}},
 		{"SearchFuzzy", imap.SearchFuzzy{Criteria: imap.SearchString{Key: imap.SearchKeySubject, Value: "status"}}},
 	}

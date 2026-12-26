@@ -40,10 +40,14 @@ type capabilityDescriptor struct {
 	RequiresTLS       tlsRequirement
 	Enable            func(*sessionState) bool
 	Available         func(*sessionState, *Server) bool
+	// Value supplies the value of a capability advertised as NAME=<value>.
+	// The framework itself always uses the bare Name; see capabilityTokens.
+	Value func(*sessionState) string
 }
 
 // capabilityDescriptors is the only source of CAPABILITY output. Commands and
 // greetings call deriveCapabilities; they never maintain parallel token lists.
+// They render the derived names with capabilityTokens.
 var capabilityDescriptors = []capabilityDescriptor{
 	{Name: "IMAP4REV1", RequiresFramework: []frameworkComponent{frameworkCore}, States: stateMaskAny},
 	{Name: "STARTTLS", RequiresFramework: []frameworkComponent{frameworkStartTLS}, States: stateMaskNotAuthenticated, RequiresTLS: plaintextOnly,
@@ -291,6 +295,22 @@ func deriveCapabilitiesContext(ctx context.Context, state *sessionState, server 
 		capabilities[0], capabilities[at] = capabilities[at], capabilities[0]
 	}
 	return capabilities
+}
+
+// capabilityTokens renders derived names for the wire, adding the value of the
+// capabilities that carry one. Only the code that writes a CAPABILITY response
+// uses it, so membership tests never have to know about values.
+func capabilityTokens(state *sessionState, names []string) []string {
+	tokens := slices.Clone(names)
+	for _, descriptor := range capabilityDescriptors {
+		if descriptor.Value == nil {
+			continue
+		}
+		if at := slices.Index(names, descriptor.Name); at >= 0 {
+			tokens[at] = descriptor.Name + "=" + descriptor.Value(state)
+		}
+	}
+	return tokens
 }
 
 func deriveCapabilities(state *sessionState, server *Server) []string {

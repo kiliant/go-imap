@@ -180,6 +180,10 @@ const (
 
 	// RFC 9586: UIDONLY.
 	CodeUIDRequired ResponseCode = "UIDREQUIRED"
+
+	// RFC 9738: MESSAGELIMIT and SAVELIMIT. [MessageLimitPartial] describes
+	// the arguments.
+	CodeMessageLimit ResponseCode = "MESSAGELIMIT"
 )
 
 // Error is the single error type for every IMAP protocol failure. Extensions

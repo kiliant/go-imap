@@ -8,7 +8,7 @@ import (
 )
 
 func FuzzReadSearchCriteria(f *testing.F) {
-	for _, seed := range []string{"ALL", "OR SEEN NOT DELETED", "1:*", "HEADER Subject \"x\"", "MODSEQ 42"} {
+	for _, seed := range []string{"ALL", "OR SEEN NOT DELETED", "1:*", "HEADER Subject \"x\"", "MODSEQ 42", "UIDAFTER 25000 NOT UIDBEFORE 1"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, input string) {

@@ -9,7 +9,7 @@ import (
 )
 
 func handleExpunge(ctx context.Context, c *conn, command *queuedCommand) error {
-	_, err := expungeSelected(ctx, c, command, false, nil)
+	_, err := expungeSelected(ctx, c, command, false, nil, nil)
 	return err
 }
 
@@ -51,11 +51,19 @@ func handleUIDExpunge(ctx context.Context, c *conn, command *queuedCommand) erro
 		return c.writeBad(command.tag, "no mailbox is selected")
 	}
 	// Always resolved as UIDs: the command has no sequence-numbered form.
-	uids, _, err := resolveMessageSet(c.state.selected, args.set, true)
+	uids, ordered, err := resolveMessageSet(c.state.selected, args.set, true)
 	if err != nil {
 		return c.writeBad(command.tag, "invalid UID EXPUNGE message set")
 	}
-	_, err = expungeSelected(ctx, c, command, false, &uids)
+	// Only UID EXPUNGE is limited: RFC 9738 section 3.1 forbids it for EXPUNGE
+	// and CLOSE.
+	var limited *messageLimitHit
+	if !c.state.selected.readOnly {
+		if uids, limited, err = c.limitUIDExpunge(ctx, uids, ordered); err != nil {
+			return writeBackendError(c, command.tag, command.name, err)
+		}
+	}
+	_, err = expungeSelected(ctx, c, command, false, &uids, limited)
 	return err
 }
 
@@ -63,7 +71,7 @@ func handleClose(ctx context.Context, c *conn, command *queuedCommand) error {
 	if c.state.selected != nil && c.state.selected.readOnly {
 		return closeSelected(ctx, c, command)
 	}
-	completed, err := expungeSelected(ctx, c, command, true, nil)
+	completed, err := expungeSelected(ctx, c, command, true, nil, nil)
 	if err != nil || !completed {
 		return err
 	}
@@ -82,8 +90,8 @@ func closeSelected(ctx context.Context, c *conn, command *queuedCommand) error {
 // expungeSelected runs EXPUNGE over the whole mailbox, or over uids when
 // UID EXPUNGE restricted it. A nil uids means "every deleted message", which is
 // the contract the backend interface already carried before UID EXPUNGE
-// existed.
-func expungeSelected(ctx context.Context, c *conn, command *queuedCommand, silent bool, uids *imap.UIDSet) (bool, error) {
+// existed. limited says that uids is only a part of what was asked for.
+func expungeSelected(ctx context.Context, c *conn, command *queuedCommand, silent bool, uids *imap.UIDSet, limited *messageLimitHit) (bool, error) {
 	selected := c.state.selected
 	if selected == nil {
 		return false, c.writeBad(command.tag, "no mailbox is selected")
@@ -133,7 +141,7 @@ func expungeSelected(ctx context.Context, c *conn, command *queuedCommand, silen
 	if err := c.drainUpdatesAllowingRemovals(updateAccounting{origin: origin}); err != nil {
 		return false, err
 	}
-	return true, writeRemovalCompletion(c, command, clock)
+	return true, writeRemovalCompletion(c, command, limited, clock)
 }
 
 // removalCheckpoint uses the existing selected-mailbox STATUS contract, so a
@@ -163,12 +171,12 @@ func removalCheckpoint(ctx context.Context, c *conn) uint64 {
 	return max(uint64(1), s.snapshotModSeq)
 }
 
-func writeRemovalCompletion(c *conn, command *queuedCommand, clock uint64) error {
+func writeRemovalCompletion(c *conn, command *queuedCommand, limited *messageLimitHit, clock uint64) error {
 	if clock == 0 {
-		return c.writeTagged(command.tag, "OK", command.name+" completed")
+		return writeLimitedCompletion(c, command, limited, "", "")
 	}
 	if c.hasUnreportedChanges() {
 		clock = max(uint64(1), c.state.selected.snapshotModSeq)
 	}
-	return writeTaggedCondition(c, command.tag, "OK", imap.CodeHighestModSeq, fmt.Sprint(clock), command.name+" completed")
+	return writeLimitedCompletion(c, command, limited, imap.CodeHighestModSeq, fmt.Sprint(clock))
 }

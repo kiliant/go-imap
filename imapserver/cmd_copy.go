@@ -31,9 +31,14 @@ func handleCopy(ctx context.Context, c *conn, command *queuedCommand) error {
 	if err := requireUIDCommand(c, command); err != nil {
 		return writeBackendError(c, command.tag, command.name, err)
 	}
-	uids, _, err := resolveMessageSet(c.state.selected, args.set, commandUsesUIDs(command))
+	uids, ordered, err := resolveMessageSet(c.state.selected, args.set, commandUsesUIDs(command))
 	if err != nil {
 		return c.writeBad(command.tag, "invalid COPY message set")
+	}
+	// COPY is atomic, so no message is copied (RFC 9738 section 3.1).
+	if c.exceedsMessageLimit(ctx, len(ordered), true) {
+		lowest := ordered[len(ordered)-int(c.state.limits.Messages)]
+		return writeBackendError(c, command.tag, command.name, c.messageLimitRefusal(lowest, "too many messages to copy"))
 	}
 	origin := nextCommandOrigin()
 	data, err := c.state.selected.mailbox.Copy(ctx, uids, args.destination, &CopyOptions{MutationOptions: MutationOptions{Origin: origin}})

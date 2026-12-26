@@ -353,8 +353,8 @@ CONDSTORE `MODIFIED` on tagged OK.
 | UNAUTHENTICATE | 8437 | done | done |
 | UIDONLY | 9586 | done [^uidfetch] | done [^srvuidonly] |
 | INPROGRESS | 9585 | done [^t27inprogress] | done [^srvinprogress] |
-| MESSAGELIMIT= | 9738 | done | deferred [^srvmsglistlimit] |
-| SAVELIMIT= | 9738 | done | deferred [^srvmsglistlimit] |
+| MESSAGELIMIT= | 9738 | done | done [^srvmsglistlimit] |
+| SAVELIMIT= | 9738 | done | done [^srvmsglistlimit] |
 | JMAPACCESS | 9698 | done | done [^srvjmap] |
 | UIDBATCHES | 10022 | done [^t31uidbatches] | done [^t31uidbatches] |
 
@@ -424,11 +424,15 @@ CONDSTORE `MODIFIED` on tagged OK.
     an exceeded bound ends the registration with NOTIFICATIONOVERFLOW;
     responses already sent stand. (#54, independent review B3, R3/R5/R6)
 
-[^srvmsglistlimit]: Server advertisements and the incorrect mailbox-size/retention
-    API were removed after the independent review (#54, A1). RFC 9738 limits
-    messages processed per command; support is deferred until the framework
-    enforces that contract, including the associated SEARCH keys and partial
-    completion responses.
+[^srvmsglistlimit]: A backend reports one number through
+    `CommandLimitSession`, and the framework advertises and enforces it (#194).
+    FETCH, STORE, SEARCH, MOVE and UID EXPUNGE process the messages with the
+    highest UIDs; COPY, APPEND, UID FETCH with PARTIAL, and THREAD in a mailbox
+    over the limit are refused. SORT and MULTISEARCH are not limited. The
+    UIDAFTER and UIDBEFORE search keys belong to MESSAGELIMIT and are resolved
+    before a backend sees the criteria; the client sends them with
+    `imap.SearchUIDBound`. An earlier API with a mailbox-size meaning was
+    removed before v1 (#54, A1). The memory and Maildir backends set no limit.
 
 [^t27notify]: Events for other mailboxes are the unsolicited STATUS and LIST
     responses of RFC 5465 section 5. The client discarded them until T27 added

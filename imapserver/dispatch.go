@@ -148,7 +148,7 @@ func parseID(decoder *imapwire.Decoder) (any, int64, error) {
 func handleCapability(ctx context.Context, c *conn, command *queuedCommand) error {
 	capabilities := deriveCapabilitiesContext(ctx, &c.state, c.server)
 	c.encoder.BeginResponse(imapwire.ResponseUntagged, "").Atom("CAPABILITY")
-	for _, capability := range capabilities {
+	for _, capability := range capabilityTokens(&c.state, capabilities) {
 		c.encoder.SP().Atom(capability)
 	}
 	c.encoder.CRLF()

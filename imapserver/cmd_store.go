@@ -97,9 +97,13 @@ func handleStore(ctx context.Context, c *conn, command *queuedCommand) error {
 		return writeTaggedCondition(c, command.tag, "NO", imap.CodeReadOnly, "", "mailbox is read-only")
 	}
 	uidMode := commandUsesUIDs(command)
-	uids, _, err := resolveMessageSet(c.state.selected, args.set, uidMode)
+	uids, ordered, err := resolveMessageSet(c.state.selected, args.set, uidMode)
 	if err != nil {
 		return c.writeBad(command.tag, "invalid STORE message set")
+	}
+	ordered, limited := c.limitMessages(ctx, ordered)
+	if limited != nil {
+		uids = imap.UIDSetNum(ordered...)
 	}
 	if err := validateSelectedCondStoreUse(ctx, c, args.hasUnchangedSince, "STORE UNCHANGEDSINCE"); err != nil {
 		return writeCondStoreUseError(c, command.tag, command.name, err)
@@ -205,11 +209,12 @@ func handleStore(ctx context.Context, c *conn, command *queuedCommand) error {
 	}
 	// RFC 7162 section 3.1.3: rejected messages are reported on a successful
 	// tagged OK through MODIFIED, not as a command failure.
-	if modified, ok := condStoreModifiedArgs(c, condStore, uidMode); ok {
-		if err := writeTaggedCondition(c, command.tag, "OK", imap.CodeModified, modified, command.name+" completed"); err != nil {
-			return err
-		}
-	} else if err := c.writeTagged(command.tag, "OK", command.name+" completed"); err != nil {
+	var code imap.ResponseCode
+	modified, ok := condStoreModifiedArgs(c, condStore, uidMode)
+	if ok {
+		code = imap.CodeModified
+	}
+	if err := writeLimitedCompletion(c, command, limited, code, modified); err != nil {
 		return err
 	}
 	return c.drainUpdates(accounting)

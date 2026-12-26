@@ -119,6 +119,8 @@ func TestSearchCriteriaRoundTrip(t *testing.T) {
 		imap.SearchSavedResult{},
 		imap.SearchWithin{Key: imap.SearchWithinKeyYounger, Seconds: 60},
 		imap.SearchObjectID{Key: imap.SearchObjectIDKeyEmail, Value: "abc_123"},
+		imap.SearchUIDBound{Key: imap.SearchUIDBoundKeyAfter, UID: 25000},
+		imap.SearchUIDBound{Key: imap.SearchUIDBoundKeyBefore, UID: 1},
 		imap.SearchModSeq{ModSeq: 99},
 		imap.SearchModSeq{ModSeq: 100, EntryName: "/flags/\\draft", EntryType: imap.SearchModSeqMetadataPrivate},
 	}
