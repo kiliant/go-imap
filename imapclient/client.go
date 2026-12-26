@@ -132,10 +132,10 @@ type UnilateralDataHandler struct {
 	Expunge func(seqNum uint32)
 	// Recent receives the updated count of recent messages.
 	Recent func(numRecent uint32)
-	// Fetch receives an unsolicited FETCH response with every item it
-	// carries: a flag update, for example, or the items NOTIFY sends for a
-	// new message ([NotifyFilter.MessageNewFetchItems], RFC 5465 section
-	// 5.2). A response need not include FLAGS. Unlike [FetchCommand.Next],
+	// Fetch receives a FETCH response that no in-flight command claimed,
+	// with every item it carries: a flag update, for example, or the items
+	// NOTIFY sends for a new message ([NotifyFilter.MessageNewFetchItems],
+	// RFC 5465 section 5.2). A response need not include FLAGS. Unlike [FetchCommand.Next],
 	// it is called once per response, after the whole response has been
 	// read. After ENABLE UIDONLY (RFC 9586) the server sends UIDFETCH
 	// responses instead, which arrive here too: SeqNum is zero, and Items

@@ -112,11 +112,13 @@ type FetchOptions struct {
 // [Client.FetchUID]; the distinct methods make mixing the two address spaces
 // impossible at the call site. A nil options pointer selects the defaults.
 //
-// Next yields the FETCH responses for the messages in set; any other goes to
-// [UnilateralDataHandler.Fetch], unless another in-flight command claims it. If
-// set contains "*", Next yields all of them, because only the server knows
-// which message "*" is. A flag update for a message outside set can then be
-// among them.
+// Next yields the FETCH responses for the messages in set, except those that
+// an earlier command still in flight claims. A response that no command claims
+// goes to [UnilateralDataHandler.Fetch]. If set contains "*", this command
+// claims every FETCH response while it is in flight, because only the server
+// knows which message "*" is. Next can then also yield a flag update for a
+// message outside set, or the data of a later FETCH that the server answers
+// first; that later command does not receive it.
 func (c *Client) Fetch(set imap.SeqSet, options *FetchOptions, items ...imap.FetchItem) *FetchCommand {
 	return c.fetch("FETCH", set.String(), claimSeqFetch(set), items)
 }

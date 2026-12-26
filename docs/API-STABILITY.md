@@ -1699,7 +1699,12 @@ delivered to the command and not to the handler. Losing the requested message
 without an error is worse than delivering one that was not asked for. The
 client could guess what "*" is from EXISTS and EXPUNGE, but the server
 evaluates the set when it runs the command, and the client cannot tell which
-updates it had counted by then. Sets without "*" are claimed as before.
+updates it had counted by then.
+
+A set without "*" still claims only its own messages. Commands are asked in the
+order they were issued, so a command with "*" also takes the responses to a
+later FETCH if the server answers that one first. The later command then ends
+with OK and without that data. `FetchUID` already has this effect.
 
 `NumSet.Contains` keeps its behaviour. Its documentation called the result for
 a dynamic set an upper bound, which is wrong: the last message can lie below

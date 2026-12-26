@@ -75,8 +75,8 @@ func (cmd *SyncFetchCommand) addVanished(v VanishedData) {
 
 // FetchSync issues FETCH for a sequence-number set with the CONDSTORE
 // CHANGEDSINCE modifier. The VANISHED modifier is not legal on the
-// sequence-number form; use [Client.FetchUIDSync] for it. Next yields the same
-// responses as for [Client.Fetch], also if set contains "*".
+// sequence-number form; use [Client.FetchUIDSync] for it. [Client.Fetch]
+// describes which FETCH responses Next yields, also if set contains "*".
 func (c *Client) FetchSync(set imap.SeqSet, options *SyncFetchOptions, items ...imap.FetchItem) *SyncFetchCommand {
 	return c.fetchSync("FETCH", set.String(), claimSeqFetch(set), options, items)
 }
