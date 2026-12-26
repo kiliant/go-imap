@@ -73,7 +73,9 @@ type BinaryFetchData struct {
 // [BinaryFetchOptions.DisableUnknownCTEFallback].
 //
 // If the server reports success without the section, for example because the
-// message is gone, the error is an [*imap.Error] that wraps io.EOF.
+// message is gone, the error is an [*imap.Error] that wraps io.EOF. An error for
+// a connection that the server closed can wrap io.EOF too; [Client.State] is
+// then [StateLogout].
 func (c *Client) FetchBinary(ctx context.Context, seqNum imap.SeqNum, section *imap.FetchItemBinarySection, options *BinaryFetchOptions) (*BinaryFetchData, error) {
 	return c.fetchBinary(ctx, false, uint32(seqNum), section, options)
 }
@@ -93,8 +95,15 @@ func (c *Client) fetchBinary(ctx context.Context, byUID bool, id uint32, section
 	if section == nil {
 		section = &imap.FetchItemBinarySection{Peek: true}
 	}
+	// The reader goroutine consults the section, also after ctx ended the call,
+	// when the caller may reuse it.
 	req := *section
 	req.Peek = true
+	req.Part = slices.Clone(section.Part)
+	if section.Partial != nil {
+		partial := *section.Partial
+		req.Partial = &partial
+	}
 
 	if !c.Supports("BINARY") {
 		if !options.allowFallback() {
@@ -132,7 +141,8 @@ func (c *Client) fetchBinary(ctx context.Context, byUID bool, id uint32, section
 // through [FetchCommand.Next]. That keeps the parts of one response together: a
 // UID FETCH claims the FETCH responses of every message, and the UID that says
 // whose content it is can follow the literal. A response for another message is
-// dropped. One without a UID is used only if none with the right UID arrives.
+// dropped. One without a UID is used only if no response with the right UID
+// carries the item.
 func fetchOne[T any](ctx context.Context, c *Client, byUID bool, id uint32, item imap.FetchItem, read func(imap.FetchDataKey, imap.FetchData) (T, bool)) (T, bool, error) {
 	var none T
 	if err := validateFetchItems([]imap.FetchItem{item}); err != nil {
@@ -227,7 +237,7 @@ func sameSection(part []int, partial *imap.SectionPartial, gotPart []int, origin
 }
 
 // missingItemError reports a FETCH that succeeded without the wanted item. It
-// wraps io.EOF, which is how a caller recognises a message that is gone.
+// wraps io.EOF, which some callers of it returned bare in v1.
 func missingItemError(text string) error {
 	return &imap.Error{Type: imap.ErrorTypeProtocol, Text: text, Err: io.EOF}
 }

@@ -328,6 +328,28 @@ func TestFetchBinarySizeRejectsZeroID(t *testing.T) {
 	}
 }
 
+// The reader goroutine compares sections with the requested one, and can still
+// do so after the context ended the call. The caller may reuse its section then;
+// the race detector checks that.
+func TestFetchBinaryKeepsOwnSection(t *testing.T) {
+	for name, caps := range map[string][]string{"native": {"IMAP4REV1", "BINARY"}, "fallback": {"IMAP4REV1"}} {
+		t.Run(name, func(t *testing.T) {
+			for range 20 {
+				c, _ := extCDial(t, func(tag, _ string) string {
+					return strings.Repeat("* 5 FETCH (BINARY[2] ~{1}\r\nx BODY[2] {1}\r\nx)\r\n", 200) + tag + " OK done\r\n"
+				})
+				extCReady(c, caps, nil, true)
+				ctx, cancel := context.WithTimeout(context.Background(), 200*time.Microsecond)
+				section := &imap.FetchItemBinarySection{Part: []int{1}, Partial: &imap.SectionPartial{Size: 1}}
+				_, _ = c.FetchBinary(ctx, 5, section, nil)
+				section.Part[0] = 3
+				section.Partial.Offset = 7
+				cancel()
+			}
+		})
+	}
+}
+
 // Two concurrent UID commands whose answers arrive in the other order must not
 // get each other's content.
 func TestFetchBinaryConcurrentOutOfOrder(t *testing.T) {

@@ -47,10 +47,12 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
   context ends while the server withholds the rest of a literal.
   The UID forms could also return the content of another message. They now drop
   a response that names a different UID, and all four ignore a section that was
-  not requested. If the server reports OK without the requested item, all four
-  return an `*imap.Error` that wraps `io.EOF`. The size methods and the fallback
-  returned a bare `io.EOF`, so test for it with `errors.Is`. No exported
-  signature changes. Updated documentation: `FetchBinary` and
+  not requested. A response without a UID is still accepted if no response with
+  the requested UID carries the item. If the server reports OK without the
+  requested item, all four return an `*imap.Error` that wraps `io.EOF`. The size
+  methods and the fallback could return a bare `io.EOF`; `errors.Is` still
+  matches it, but it also matches when the server closes the connection, so
+  check `Client.State` as well. No exported signature changes. Updated documentation: `FetchBinary` and
   `FetchBinarySize`. (#243)
 - **imapclient:** after ENABLE UIDONLY (RFC 9586), message data arrives.
   A server then sends UIDFETCH responses in place of FETCH, and the client

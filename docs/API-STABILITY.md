@@ -1579,21 +1579,23 @@ option, with 0x80 staying the default.
 ### The BINARY methods check whose content they return — 2026-12-26 (#243)
 
 `FetchBinary`, `FetchBinarySize` and their UID forms took the first value that
-arrived and then waited for the command, which hung if anything followed. They
-now read every response. No exported signature changes.
+arrived and then waited for the command, which hung if more message data
+followed. They now read every response. No exported signature changes.
 
 **Frozen with the release that ships it:**
 
 - A UID form drops a response that names another UID. A UID FETCH claims the
   FETCH responses of every message, so without this check the content of
   another message would be returned as success. A response without a UID is used
-  only if none with the requested UID arrives.
+  only if no response with the requested UID carries the item.
 - A returned section must be the requested one. For a partial fetch, an origin
   that differs from the requested offset does not match, and a missing one does.
 - OK without the item is an `*imap.Error` that wraps `io.EOF`. Some of these
-  paths returned a bare `io.EOF` in v1, the only sign that a message was gone,
-  so `errors.Is` keeps working. A comparison with `==` does not, which rule 5
-  requires.
+  paths returned a bare `io.EOF` in v1, so `errors.Is` keeps working. A
+  comparison with `==` does not, which rule 5 requires. It is not proof that
+  the message is gone: a connection closed by the server also yields an error
+  that wraps `io.EOF`. A response code of its own could be added later without
+  a break.
 
 ### UIDFETCH reaches the client — 2026-12-26 (#229)
 
