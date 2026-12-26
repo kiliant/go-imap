@@ -34,10 +34,15 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
   changes never reached `UnilateralDataHandler.Fetch`. All of these now receive
   them. `FetchMessageData.SeqNum` is zero in such data, and `Items` always
   holds the UID, even if it was not requested. A UIDFETCH for a UID outside a
-  command's set goes to `UnilateralDataHandler.Fetch`. No exported signature
-  changes; the documentation of `FetchMessageData.SeqNum`, `FetchCommand`,
-  `UnilateralDataHandler.Fetch` and `Client.UIDOnlyEnabled` describes the
-  behaviour. (#229)
+  command's set goes to `UnilateralDataHandler.Fetch`, not to the command.
+  `SortUID` with `SortOptions.AllowClientFallback` returned an empty order
+  without an error in this mode, and `FetchBinaryUID` and `FetchBinarySizeUID`
+  returned an error; they work now. No exported signature changes. Updated
+  documentation: `imap.FetchMessageData`, `FetchCommand`, `FetchUID`,
+  `FetchUIDSync`, `FetchUIDPartial`, `SyncMailboxStatus.Fetched`,
+  `StoreOptions.Silent`, `SyncStoreOptions.Silent`,
+  `NotifyFilter.MessageNewFetchItems`, `UnilateralDataHandler.Fetch`,
+  `UnilateralDataHandler.Vanished` and `Client.UIDOnlyEnabled`. (#229)
 
 ### Server module — `github.com/kiliant/go-imap/imapserver`
 

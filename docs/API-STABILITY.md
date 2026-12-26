@@ -1521,9 +1521,10 @@ in place of FETCH (RFC 9586 section 3.3). The client had no reader for it. A
 UID FETCH completed with OK and no data, flag changes were dropped, and a
 QRESYNC SELECT reported no changed messages.
 
-UIDFETCH now goes wherever the FETCH response it replaces went: the results of
-`FetchUID`, `FetchUIDSync` and `FetchUIDPartial`, `SyncMailboxStatus.Fetched`,
-and `UnilateralDataHandler.Fetch`, which also receives the results of STORE.
+UIDFETCH now goes to the same places as FETCH: the results of `FetchUID`,
+`FetchUIDSync` and `FetchUIDPartial`, `SyncMailboxStatus.Fetched`, and
+`UnilateralDataHandler.Fetch`, which also receives the results of STORE. One
+rule differs: a UID FETCH claims only the UIDs in its set, see below.
 
 **It is the same type, with SeqNum zero.** `FetchMessageData` gains no field.
 A sequence number is an nz-number, so by rule 8 a zero already is its absence
@@ -1531,8 +1532,10 @@ marker, and `Items` already carries a UID. A separate callback or result type
 would have split every consumer into a UIDONLY path and an ordinary one, for
 data that differs only in how it names the message. RFC 9586 section 7 rejected
 a FETCH response with message number 0 on the wire, because it could reach
-client code that had not been updated. Here only a caller that enabled UIDONLY
-sees a zero.
+client code that had not been updated. A conforming server sends UIDFETCH only
+after ENABLE UIDONLY, and v1 already documented on `Client.UIDOnlyEnabled` that
+SeqNum is not meaningful then. The client does not check this: a UIDFETCH
+without ENABLE is delivered the same way, where it was discarded before.
 
 **Compatible:** no exported signature changes. Without ENABLE UIDONLY a
 conforming server sends no UIDFETCH, so nothing changes. With it, the affected
@@ -1542,14 +1545,16 @@ calls returned no data before.
 
 - SeqNum is zero, and `Items` always holds the UID, whether or not the UID item
   was requested or sent. If the server sent the item, it keeps the server's
-  spelling. Otherwise it is added under the key "UID".
+  spelling in the value that contains it. Otherwise it is added under the key
+  "UID".
 - That holds for every value `FetchCommand.Next` yields. A streamed body
   section splits a response into several values, and with SeqNum zero only the
   UID says which message a later one belongs to.
 - A UID FETCH command claims the UIDFETCH responses for the UIDs in its set.
-  The others are unsolicited and go to `UnilateralDataHandler.Fetch`. A set
-  containing "*" claims all of them, because only the server knows which UID
-  "*" is. FETCH responses to a UID FETCH are still all claimed, as before: a
+  The others are unsolicited and go to `UnilateralDataHandler.Fetch`. A caller
+  that read other messages' changes from the results of a UID FETCH therefore
+  needs the handler after ENABLE UIDONLY. A set the client cannot evaluate,
+  today one containing "*", claims all of them. FETCH responses to a UID FETCH are still all claimed, as before: a
   sequence number does not say whether the message is in the set.
 - A response that names UID 0, or whose UID item contradicts its own number,
   fails the connection when it is decoded. Nothing says which message its other

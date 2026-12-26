@@ -118,8 +118,11 @@ func (c *Client) Fetch(set imap.SeqSet, options *FetchOptions, items ...imap.Fet
 // FetchUID issues UID FETCH for a UID set. FETCH responses still carry the
 // server's sequence number; include [imap.FetchItemUID] when the UID is needed
 // in the returned data. After ENABLE UIDONLY (RFC 9586) there is no sequence
-// number, SeqNum is zero, and the UID is always in the returned data. A nil
-// options pointer selects the defaults.
+// number, SeqNum is zero, and the UID is always in the returned data. Next then
+// yields the responses for UIDs in set; any other is unsolicited and goes to
+// [UnilateralDataHandler.Fetch]. If set contains "*", Next yields all of them,
+// because only the server knows which UID "*" is. A nil options pointer selects
+// the defaults.
 func (c *Client) FetchUID(set imap.UIDSet, options *FetchOptions, items ...imap.FetchItem) *FetchCommand {
 	return c.fetch("UID FETCH", set.String(), claimUIDFetch(set), items)
 }
@@ -278,12 +281,12 @@ func decodeFetch(resp *untaggedResponse, adapt imapcodec.LiteralAdapter, emit fu
 	return imapcodec.ReadFetchResponse(resp.dec, imap.SeqNum(resp.number), adapt, emit)
 }
 
-// readUnilateralFetch decodes an unsolicited FETCH or UIDFETCH response with the same item
-// grammar as readFetchResponse, but completely: the handler receives one value
-// per response, with every item, and may retain it. Each section, BINARY or
-// RFC822 literal is read into memory up to the in-memory literal limit. A
-// larger one is consumed and leaves an empty reader, as readSyncFetch does for
-// a value it cannot keep.
+// readUnilateralFetch decodes an unsolicited FETCH or UIDFETCH response with
+// the same item grammar as readFetchResponse, but completely: the handler
+// receives one value per response, with every item, and may retain it. Each
+// section, BINARY or RFC822 literal is read into memory up to the in-memory
+// literal limit. A larger one is consumed and leaves an empty reader, as
+// readSyncFetch does for a value it cannot keep.
 func readUnilateralFetch(resp *untaggedResponse) (*imap.FetchMessageData, error) {
 	limit := resp.dec.Options().MaxBufferedLiteralSize
 	adapt := func(lr *imapwire.LiteralReader) (io.Reader, func()) {

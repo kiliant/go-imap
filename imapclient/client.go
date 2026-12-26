@@ -155,9 +155,9 @@ type UnilateralDataHandler struct {
 	// command's result.
 	Fetch func(data *imap.FetchMessageData)
 	// Vanished receives UIDs removed from the selected mailbox after
-	// ENABLE QRESYNC or ENABLE UIDONLY. Earlier is true for VANISHED (EARLIER), which reports
-	// expunges that happened while disconnected and does not renumber
-	// sequence numbers. See [VanishedData].
+	// ENABLE QRESYNC or ENABLE UIDONLY. Earlier is true for VANISHED
+	// (EARLIER), which reports expunges that happened while disconnected and
+	// does not renumber sequence numbers. See [VanishedData].
 	Vanished func(data VanishedData)
 	// StatusResponse receives an untagged OK, NO or BAD response that no
 	// command claimed, with its response code. This is how a server reports

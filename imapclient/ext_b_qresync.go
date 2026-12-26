@@ -130,8 +130,8 @@ type SyncMailboxStatus struct {
 	// Fetched holds the untagged FETCH responses received while selecting, in
 	// wire order: the flag changes that happened since the anchor. Each
 	// carries a UID and a MODSEQ. After ENABLE UIDONLY (RFC 9586) these are
-	// UIDFETCH responses, and SeqNum is zero. RFC 7162 section 3.2.6 requires the server
-	// to send every VANISHED response before any of these.
+	// UIDFETCH responses, and SeqNum is zero. RFC 7162 section 3.2.6 requires
+	// the server to send every VANISHED response before any of these.
 	Fetched []*imap.FetchMessageData
 
 	_ struct{}

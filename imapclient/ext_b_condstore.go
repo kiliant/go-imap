@@ -193,7 +193,8 @@ type SyncStoreOptions struct {
 	// Silent requests the .SILENT form. Note that RFC 7162 section 3.1.3
 	// requires the server to send an untagged FETCH carrying MODSEQ for every
 	// message the conditional store did change, even with .SILENT, so that the
-	// client's cached mod-sequences stay correct.
+	// client's cached mod-sequences stay correct. After ENABLE UIDONLY it is a
+	// UIDFETCH.
 	Silent bool
 
 	// UnchangedSince makes the store conditional: a message is only modified

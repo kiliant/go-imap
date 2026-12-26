@@ -134,6 +134,43 @@ func TestUIDFetchCommandResults(t *testing.T) {
 	}
 }
 
+// These methods run a UID FETCH of their own. Before #229 the SORT fallback
+// returned an empty order without an error, and the BINARY methods failed.
+func TestUIDFetchBehindOtherMethods(t *testing.T) {
+	c, _ := uidFetchClient(t, func(tag, line string) string {
+		switch {
+		case strings.Contains(line, "UID SEARCH"):
+			return "* SEARCH 41 42\r\n" + tag + " OK done\r\n"
+		case strings.Contains(line, "BINARY.SIZE"):
+			return "* 42 UIDFETCH (BINARY.SIZE[1] 3)\r\n" + tag + " OK done\r\n"
+		case strings.Contains(line, "BINARY"):
+			return "* 42 UIDFETCH (BINARY[1] ~{3}\r\nabc)\r\n" + tag + " OK done\r\n"
+		case strings.Contains(line, "UID FETCH"):
+			return "* 41 UIDFETCH (RFC822.SIZE 20)\r\n* 42 UIDFETCH (RFC822.SIZE 10)\r\n" + tag + " OK done\r\n"
+		}
+		return tag + " BAD unexpected\r\n"
+	})
+	ctx := extDContext(t)
+	sorted, err := c.SortUID(ctx, []SortKeySpec{{Key: imap.SortKeySize}}, imap.SearchAll, &SortOptions{AllowClientFallback: true})
+	if err != nil {
+		t.Fatalf("SortUID = %v", err)
+	}
+	wantUIDs(t, "sorted", sorted.UIDs, 42, 41)
+
+	c.setCapabilities([]string{"IMAP4rev1", "UIDONLY", "BINARY"})
+	data, err := c.FetchBinaryUID(ctx, 42, &imap.FetchItemBinarySection{Part: []int{1}}, nil)
+	if err != nil {
+		t.Fatalf("FetchBinaryUID = %v", err)
+	}
+	if string(data.Content) != "abc" {
+		t.Fatalf("FetchBinaryUID content = %q", data.Content)
+	}
+	size, err := c.FetchBinarySizeUID(ctx, 42, []int{1}, nil)
+	if err != nil || size != 3 {
+		t.Fatalf("FetchBinarySizeUID = %d, %v", size, err)
+	}
+}
+
 // A caller may reuse its set once the command method has returned.
 func TestUIDFetchClaimKeepsOwnSet(t *testing.T) {
 	release := make(chan struct{})
