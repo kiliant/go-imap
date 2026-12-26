@@ -58,6 +58,9 @@ import "time"
 //     under NOT, OR and FUZZY. MULTISEARCH refuses this key unless the
 //     selected mailbox is its only source.
 //
+//   - No [SearchUIDBound] reaches a backend. The framework rewrites it as the
+//     equivalent [SearchUID] range, or as NOT ALL if no UID can match.
+//
 // See docs/API-STABILITY.md section 10 for why these guarantees are what allow
 // the root package to grow new SearchCriteria implementations at all.
 type SearchCriteria interface {
@@ -363,6 +366,41 @@ type SearchWithin struct {
 }
 
 func (SearchWithin) searchCriteria() {}
+
+// SearchUIDBoundKey names a search key that takes a single UID. It is a
+// string-backed open type.
+type SearchUIDBoundKey string
+
+// Single-UID search keys. MESSAGELIMIT, RFC 9738 section 3.2.
+const (
+	// SearchUIDBoundKeyAfter matches messages whose UID is greater than the
+	// given one.
+	SearchUIDBoundKeyAfter SearchUIDBoundKey = "UIDAFTER"
+	// SearchUIDBoundKeyBefore matches messages whose UID is less than the
+	// given one.
+	SearchUIDBoundKeyBefore SearchUIDBoundKey = "UIDBEFORE"
+)
+
+// SearchUIDBound matches messages on one side of a UID. MESSAGELIMIT, RFC 9738
+// section 3.2. Send it only to a server that advertises MESSAGELIMIT.
+//
+// It continues a search that a message limit cut short: the server reports the
+// lowest UID it processed, and SearchUIDBoundKeyBefore with that UID selects
+// the messages below it. [SearchUID] with the range "<uid>+1:*" is not the same
+// as SearchUIDBoundKeyAfter, because "*" always matches the last message, even
+// if its UID is not greater.
+//
+// Construct with keyed fields only; fields may be added in a future release.
+type SearchUIDBound struct {
+	// Key selects the side. See [SearchUIDBoundKey].
+	Key SearchUIDBoundKey
+	// UID is the bound, which is never matched itself. It must not be zero.
+	UID UID
+
+	_ struct{}
+}
+
+func (SearchUIDBound) searchCriteria() {}
 
 // SearchObjectIDKey names a search key that takes an object identifier. It is a
 // string-backed open type.

@@ -88,6 +88,10 @@ func validateCriteria(ctx context.Context, criterion imap.SearchCriteria, charse
 		if c.Seconds >= 0 && (c.Key == imap.SearchWithinKeyOlder || c.Key == imap.SearchWithinKeyYounger) {
 			return nil
 		}
+	case imap.SearchUIDBound:
+		if c.Key == imap.SearchUIDBoundKeyAfter || c.Key == imap.SearchUIDBoundKeyBefore {
+			return nil
+		}
 	case imap.SearchObjectID:
 		if c.Key == imap.SearchObjectIDKeyEmail || c.Key == imap.SearchObjectIDKeyThread {
 			return nil

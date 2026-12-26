@@ -141,6 +141,13 @@ func match(message *Message, metadata Metadata, criterion imap.SearchCriteria, o
 		return c.Set.Contains(metadata.SeqNum), nil
 	case imap.SearchUID:
 		return c.Set.Contains(metadata.UID), nil
+	case imap.SearchUIDBound:
+		switch c.Key {
+		case imap.SearchUIDBoundKeyAfter:
+			return metadata.UID > c.UID, nil
+		case imap.SearchUIDBoundKeyBefore:
+			return metadata.UID < c.UID, nil
+		}
 	case imap.SearchSavedResult:
 		return opts.SavedUIDs.Contains(metadata.UID), nil
 	case imap.SearchWithin:

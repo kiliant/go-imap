@@ -81,6 +81,8 @@ func writeSearchKey(enc *imapwire.Encoder, criterion imap.SearchCriteria) {
 		enc.Atom("$")
 	case imap.SearchWithin:
 		enc.Atom(string(c.Key)).SP().Number64(c.Seconds)
+	case imap.SearchUIDBound:
+		enc.Atom(string(c.Key)).SP().Number(uint32(c.UID))
 	case imap.SearchObjectID:
 		enc.Atom(string(c.Key)).SP().Astring(c.Value)
 	case imap.SearchModSeq:
@@ -145,6 +147,10 @@ func ValidateSearchCriteria(criterion imap.SearchCriteria) error {
 		}
 		if c.ModSeq > 1<<63-1 {
 			return fmt.Errorf("SEARCH MODSEQ value exceeds 63 bits")
+		}
+	case imap.SearchUIDBound:
+		if c.UID == 0 {
+			return fmt.Errorf("SEARCH %s requires a UID other than zero", string(c.Key))
 		}
 	case imap.SearchKeyword, imap.SearchFlagKeyword, imap.SearchHeaderField,
 		imap.SearchString, imap.SearchDate, imap.SearchSize, imap.SearchSeqNum,
@@ -304,6 +310,12 @@ func readSearchKey(dec *imapwire.Decoder) (imap.SearchCriteria, error) {
 			return nil, dec.Err()
 		}
 		return imap.SearchWithin{Key: imap.SearchWithinKey(upper), Seconds: seconds}, nil
+	case string(imap.SearchUIDBoundKeyAfter), string(imap.SearchUIDBoundKeyBefore):
+		var uid uint32
+		if !dec.ExpectSP() || !dec.ExpectUniqueID(&uid) {
+			return nil, dec.Err()
+		}
+		return imap.SearchUIDBound{Key: imap.SearchUIDBoundKey(upper), UID: imap.UID(uid)}, nil
 	case "EMAILID", "THREADID":
 		var value string
 		if !dec.ExpectSP() || !dec.ExpectAstring(&value) {

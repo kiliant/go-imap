@@ -37,6 +37,7 @@ var searchCriteriaSamples = []imap.SearchCriteria{
 	imap.SearchWithin{},
 	imap.SearchModSeq{},
 	imap.SearchObjectID{},
+	imap.SearchUIDBound{},
 	imap.SearchSavedResult{},
 	imap.SearchFilter(""),
 }
