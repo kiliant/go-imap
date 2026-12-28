@@ -42,6 +42,15 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
   several FETCH responses for one message. It never did: `FetchCommand.Next`
   yields them as separate values, and splits one response after each streamed
   literal. Only the documentation changes. (#244)
+- **imapclient:** the `PrepareCredentials` option of `AuthenticateOptions` and
+  `LoginOptions` normalises with Unicode 17.0.0 instead of 15.0.0. Characters
+  that 15.0.0 already had give the same result. A string with newer characters
+  can now be normalised differently: the outlined letters of Unicode 16, for
+  example, become ASCII letters. The documentation of the option says that the
+  version can advance. The `i;unicode-casemap` comparison of the server module
+  uses the same tables. The tests of `internal/unicodenorm` pass with Go 1.27,
+  and CI tests Go 1.27 as the newest release in place of 1.26. No exported
+  symbol changes. (#239)
 
 #### Fixed
 

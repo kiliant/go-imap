@@ -245,13 +245,13 @@ func TestBidiRandALCatOnlyBothEnds(t *testing.T) {
 // skew described in the package doc comment: table A.1 (and the rest of
 // RFC 3454's tables) are frozen to Unicode 3.2 by design and must never be
 // regenerated against a newer version, while NFKC tracks whatever version
-// internal/unicodenorm was generated from. This test does not assert
-// unicode.Version directly (internal/unicodenorm already guards that); it
+// internal/unicodenorm was generated from. This test does not assert that
+// version directly (internal/unicodenorm already guards it); it
 // exists so a reader auditing this package's tests finds a pointer back to
 // the package doc comment's explanation.
 func TestUnicodeVersionAssumption(t *testing.T) {
 	// U+00AA is assigned in Unicode 3.2 (so it's absent from Table A.1)
-	// and has an NFKC mapping to "a" under Unicode 15.0.0 (see
+	// and has an NFKC mapping to "a" under current Unicode (see
 	// TestRFC4013Examples): both facts must hold simultaneously for
 	// SASLprep to behave as RFC 4013 documents, which is only possible
 	// because of the deliberate version split documented in this
