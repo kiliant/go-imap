@@ -36,6 +36,13 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
   receives it. (#194)
 - `CodeMessageLimit` names the MESSAGELIMIT response code. (#194)
 
+#### Changed
+
+- The documentation of `FetchMessageData` no longer says that the client merges
+  several FETCH responses for one message. It never did: `FetchCommand.Next`
+  yields them as separate values, and splits one response after each streamed
+  literal. Only the documentation changes. (#244)
+
 #### Fixed
 
 - **imapclient:** after ENABLE UIDONLY (RFC 9586), message data arrives.

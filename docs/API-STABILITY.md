@@ -1623,6 +1623,15 @@ calls returned no data before.
   fails the connection when it is decoded. Nothing says which message its other
   items describe. Accepting such a response later would be compatible.
 
+### FetchMessageData is not merged — 2026-12-26 (#244)
+
+The documentation of `FetchMessageData` said that the client merges several
+FETCH responses for one message into one value. No release did. The sentence is
+corrected and the behaviour stays: merging would hold back every message until
+the command ends, which rules out streaming a body. A caller that needs every
+item of a message already has to combine the values itself. The documentation
+now promises less than before, but nothing that worked stops working.
+
 ### Per-command message limits — 2026-12-26 (#194)
 
 RFC 9738 lets a server limit how many messages one command processes. The API
