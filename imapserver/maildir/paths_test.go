@@ -122,7 +122,7 @@ func testOpenRefusesAliasedState(t *testing.T, scenario string) {
 	ctx := context.Background()
 	root := t.TempDir()
 	if !filesystemAliases(t, root, "Archive", "archive") {
-		t.Skip("filesystem distinguishes case aliases; covered by macOS CI")
+		t.Skip("filesystem distinguishes case aliases; run the test on macOS to cover them")
 	}
 	b := openTest(t, root)
 	s := loginTest(t, b)

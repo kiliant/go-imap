@@ -12,7 +12,7 @@ only T15 may change.
 
 | Job | Runs |
 |---|---|
-| `test` | `go test -race ./...` on the `go.mod` floor and the current Go release, linux + macOS |
+| `test` | `go test -race ./...` on the `go.mod` floor and the current Go release, linux (and macOS until 2026-12-28) |
 | `vet` | `go vet`, `staticcheck`, `gofmt -l` — **and `go vet -tags=interop`**, plus `-tags='interop interop_emulated'` |
 | `interop` | Run `go test -count=1 -race -tags=interop ./imapclient`, then separately `go test -count=1 -race -tags=interop ./interop/...` — native profiles, on push to main and nightly; separate lifecycles prevent container-name collisions |
 | `interop-emulated` | Run `go test -count=1 -race -tags='interop interop_emulated' ./imapclient`, then separately `go test -count=1 -race -tags='interop interop_emulated' ./interop/...` — Apache James (amd64), nightly only |

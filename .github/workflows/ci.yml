@@ -52,9 +52,11 @@ jobs:
       fail-fast: false
       matrix:
         # ubuntu is pinned rather than -latest so a runner-image rollout is a
-        # deliberate bump. macos stays floating: Apple's images age out fast
-        # enough that a pin becomes a dead label sooner than it becomes useful.
-        os: [ubuntu-24.04, macos-latest]
+        # deliberate bump. macOS is not in the matrix: GitHub often had no runner
+        # for it, which failed the whole run without running a test. The code
+        # specific to macOS, in cmd/imapcli and imapserver/maildir, is therefore
+        # tested only where someone runs the suite on a Mac.
+        os: [ubuntu-24.04]
         go: ['1.24.x', '1.27.x']
     steps:
       - uses: actions/checkout@v7

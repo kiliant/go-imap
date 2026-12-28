@@ -212,7 +212,7 @@ against both backends. See `INTEROP.md`.
 
 ## Post-M6 — reliability and event delivery
 
-The original milestones are complete. Root `v1.3.2` and server
+The original milestones are complete. Root `v1.4.0` and server
 `imapserver/v1.3.2` are published; since M7 both modules share one version
 number.
 Current execution status lives on the issue tracker, not in this plan.

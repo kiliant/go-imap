@@ -23,6 +23,29 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
 
 ## [Unreleased]
 
+### Server module — `github.com/kiliant/go-imap/imapserver`
+
+#### Added
+
+- RFC 9738 message limits. A session that implements the new optional
+  interface `CommandLimitSession` reports a `CommandLimits`, and the framework
+  advertises `MESSAGELIMIT=<n>`, or `SAVELIMIT=<n>` when `MessagesSaveOnly` is
+  set, and enforces it. The new `CommandLimitsOptions` configures the query.
+  FETCH, STORE, SEARCH, MOVE and UID EXPUNGE process the messages with the
+  highest UIDs and complete with the MESSAGELIMIT response code. COPY, APPEND,
+  UID FETCH with PARTIAL, and THREAD in a mailbox over the limit are refused
+  with it. SORT and MULTISEARCH are not limited. `CommandLimitSession`
+  documents what that means for a backend. The memory and Maildir backends set
+  no limit, and a backend without the interface is not affected. (#194)
+- The search keys UIDAFTER and UIDBEFORE are accepted while MESSAGELIMIT is
+  advertised. A backend receives them as an `imap.SearchUID`, and
+  `NewSearchQuery` rewrites them in the same way. (#194)
+- **backendtest:** the new `command-limits-are-answerable` case calls
+  `CommandLimits` on a session that implements `CommandLimitSession`, and fails
+  if it returns an error. (#194)
+
+## [1.4.0] - 2026-12-28
+
 ### Root module — `github.com/kiliant/go-imap`
 
 #### Added
@@ -105,27 +128,6 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
   return. No exported signature changes. Updated documentation: these methods,
   `UnilateralDataHandler.Fetch`, `StoreOptions.Silent` and `NumSet.Contains`,
   which wrongly called its result for a set with `*` an upper bound. (#242)
-
-### Server module — `github.com/kiliant/go-imap/imapserver`
-
-#### Added
-
-- RFC 9738 message limits. A session that implements the new optional
-  interface `CommandLimitSession` reports a `CommandLimits`, and the framework
-  advertises `MESSAGELIMIT=<n>`, or `SAVELIMIT=<n>` when `MessagesSaveOnly` is
-  set, and enforces it. The new `CommandLimitsOptions` configures the query.
-  FETCH, STORE, SEARCH, MOVE and UID EXPUNGE process the messages with the
-  highest UIDs and complete with the MESSAGELIMIT response code. COPY, APPEND,
-  UID FETCH with PARTIAL, and THREAD in a mailbox over the limit are refused
-  with it. SORT and MULTISEARCH are not limited. `CommandLimitSession`
-  documents what that means for a backend. The memory and Maildir backends set
-  no limit, and a backend without the interface is not affected. (#194)
-- The search keys UIDAFTER and UIDBEFORE are accepted while MESSAGELIMIT is
-  advertised. A backend receives them as an `imap.SearchUID`, and
-  `NewSearchQuery` rewrites them in the same way. (#194)
-- **backendtest:** the new `command-limits-are-answerable` case calls
-  `CommandLimits` on a session that implements `CommandLimitSession`, and fails
-  if it returns an error. (#194)
 
 ## [imapserver/v1.3.2] - 2026-12-26
 
@@ -2133,7 +2135,8 @@ previous `imapserver/v*` tag.
   standard library and this module. Test-only dependencies are covered too; the
   interop harness shells out to a container CLI rather than using an SDK.
 
-[Unreleased]: https://github.com/kiliant/go-imap/compare/v1.3.2...HEAD
+[Unreleased]: https://github.com/kiliant/go-imap/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/kiliant/go-imap/releases/tag/v1.4.0
 [1.3.2]: https://github.com/kiliant/go-imap/releases/tag/v1.3.2
 [imapserver/v1.3.1]: https://github.com/kiliant/go-imap/releases/tag/imapserver/v1.3.1
 [imapserver/v0.6.0]: https://github.com/kiliant/go-imap/releases/tag/imapserver/v0.6.0
