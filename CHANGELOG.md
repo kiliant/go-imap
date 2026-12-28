@@ -44,7 +44,7 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
   `CommandLimits` on a session that implements `CommandLimitSession`, and fails
   if it returns an error. (#194)
 
-## [1.4.0] - 2026-12-26
+## [1.4.0] - 2026-12-28
 
 ### Root module — `github.com/kiliant/go-imap`
 
