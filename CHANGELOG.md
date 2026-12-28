@@ -23,7 +23,12 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
 
 ## [Unreleased]
 
+## [imapserver/v1.4.0] - 2026-12-28
+
 ### Server module — `github.com/kiliant/go-imap/imapserver`
+
+It requires root `v1.4.0`, which it matches. The new exported symbols are
+`CommandLimitSession`, `CommandLimits` and `CommandLimitsOptions`.
 
 #### Added
 
@@ -43,6 +48,12 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
 - **backendtest:** the new `command-limits-are-answerable` case calls
   `CommandLimits` on a session that implements `CommandLimitSession`, and fails
   if it returns an error. (#194)
+
+#### Changed
+
+- The `i;unicode-casemap` comparison uses Unicode 17.0.0 instead of 15.0.0. It
+  comes with root `v1.4.0`, whose entry says what changes. No exported symbol
+  changes. (#239)
 
 ## [1.4.0] - 2026-12-28
 
@@ -2136,7 +2147,9 @@ previous `imapserver/v*` tag.
   interop harness shells out to a container CLI rather than using an SDK.
 
 [Unreleased]: https://github.com/kiliant/go-imap/compare/v1.4.0...HEAD
+[imapserver/v1.4.0]: https://github.com/kiliant/go-imap/releases/tag/imapserver/v1.4.0
 [1.4.0]: https://github.com/kiliant/go-imap/releases/tag/v1.4.0
+[imapserver/v1.3.2]: https://github.com/kiliant/go-imap/releases/tag/imapserver/v1.3.2
 [1.3.2]: https://github.com/kiliant/go-imap/releases/tag/v1.3.2
 [imapserver/v1.3.1]: https://github.com/kiliant/go-imap/releases/tag/imapserver/v1.3.1
 [imapserver/v0.6.0]: https://github.com/kiliant/go-imap/releases/tag/imapserver/v0.6.0

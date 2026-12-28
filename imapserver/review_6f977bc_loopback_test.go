@@ -75,6 +75,18 @@ func TestReview6fRepeatedFetchUID(t *testing.T) {
 	}
 }
 
+// review6fApplyUpdates makes every connection apply its queued updates. The
+// tests below set a queue budget that a single batch can exceed, so a peer that
+// has not applied one batch is disconnected when the next one arrives. The
+// server applies the queue before it runs a command, and a FETCH by sequence
+// number withholds removals (RFC 3501 section 7.4.1), so they stay held.
+func review6fApplyUpdates(seq int, conns ...*r4Wire) {
+	for _, w := range conns {
+		w.t.Helper()
+		w.cmd("U", fmt.Sprintf("FETCH %d (UID)", seq))
+	}
+}
+
 func TestReview6fHeldRemovalAndLargeStore(t *testing.T) {
 	for _, kind := range []string{"memory", "maildir"} {
 		for _, form := range []string{"STORE", "UID STORE"} {
@@ -87,9 +99,9 @@ func TestReview6fHeldRemovalAndLargeStore(t *testing.T) {
 					w.cmd("S", "SELECT INBOX")
 				}
 				other.cmd("D", `STORE 12 +FLAGS.SILENT (\Deleted)`)
+				review6fApplyUpdates(1, a, by)
 				other.cmd("X", "EXPUNGE")
-				a.quiet(20 * time.Millisecond)
-				by.quiet(20 * time.Millisecond)
+				review6fApplyUpdates(1, a, by)
 				if got := a.cmd("F", form+` 1:11 +FLAGS.SILENT (\Seen)`); !strings.HasPrefix(r4Tagged(got), "F OK") {
 					t.Fatal(got)
 				}
@@ -113,9 +125,9 @@ func TestReview6fLargeWithheldRemovalThenChange(t *testing.T) {
 			by.cmd("S", "SELECT INBOX")
 			other.cmd("S", "SELECT INBOX")
 			other.cmd("D", `STORE 1:11 +FLAGS.SILENT (\Deleted)`)
-			by.quiet(20 * time.Millisecond)
+			review6fApplyUpdates(12, by)
 			other.cmd("X", "EXPUNGE")
-			by.quiet(20 * time.Millisecond)
+			review6fApplyUpdates(12, by)
 			other.cmd("F", `UID STORE 12 +FLAGS.SILENT (\Flagged)`)
 			got := by.cmd("N", "NOOP")
 			if !strings.HasPrefix(r4Tagged(got), "N OK") {
