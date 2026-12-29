@@ -212,44 +212,16 @@ against both backends. See `INTEROP.md`.
 
 ## Post-M6 — reliability and event delivery
 
-The original milestones are complete. Root `v1.4.0` and server
-`imapserver/v1.4.0` are published; since M7 both modules share one version
-number.
-Current execution status lives on the issue tracker, not in this plan.
+**Status: complete on 2026-10-22.** The work that followed the original
+milestones, in its planned order:
 
-The next work is ordered deliberately:
-
-1. Root `v1.2.1`: release the imapcli UID-summary race fix and UNSEEN-label
-   correction, with the persistent-backup-directory warning from
-   [#41](https://github.com/kiliant/go-imap/issues/41). Keep optional timestamp
-   refinements separate from this patch.
-2. [#34](https://github.com/kiliant/go-imap/issues/34): strengthen backend
-   conformance for RECURSIVEMATCH combined with REMOTE and SPECIAL-USE.
-   These checks belong to the server module.
-3. [T30](tasks/T30-unsolicited-events.md), tracked by
-   [#44](https://github.com/kiliant/go-imap/issues/44): decode and route
-   interleaved responses safely, deliver CONTEXT updates and metadata-change
-   notifications, and document event/command cases indistinguishable on the
-   wire. Public API additions make this a candidate for root `v1.3.0`.
-4. [T31](tasks/T31-uidbatches.md), tracked by
-   [#51](https://github.com/kiliant/go-imap/issues/51): UIDBATCHES, published
-   as RFC 10022 on 2026-07-31, the day of the coverage table's registry
-   snapshot. Apart from the deliberately deferred capabilities, it is the only
-   registered capability that neither direction implements. Both directions
-   ship together, tagged the same day with the root first: the root minor
-   after T30's `v1.3.0`, and the next `imapserver` minor. T30 does not wait
-   for it.
-
-**Exit:** the patch is fetchable and builds outside the workspace; backend
-conformance catches faulty option combinations; T30's scripted, race, fuzz,
-API-compatibility and supporting-server interop gates pass, and so do T31's.
-Coverage must name remaining limitations instead of treating command
-serialization as a fix for lost events.
-
-The authentication refusal code in
-[#21](https://github.com/kiliant/go-imap/issues/21) stays lower priority until
-another consumer needs the distinction. The password-only SASL default remains
-a v2 candidate, not a prerequisite for this phase.
+| Work | Issue | Released in |
+|---|---|---|
+| imapcli UID-summary race fix, UNSEEN-label correction and the persistent-backup-directory warning | [#41](https://github.com/kiliant/go-imap/issues/41) | root `v1.2.1` |
+| Backend conformance for RECURSIVEMATCH combined with REMOTE and SPECIAL-USE | [#34](https://github.com/kiliant/go-imap/issues/34) | `imapserver/v0.4.0` |
+| [T30](tasks/T30-unsolicited-events.md): safe routing of interleaved responses, CONTEXT updates and metadata-change notifications | [#44](https://github.com/kiliant/go-imap/issues/44) | root `v1.3.0` |
+| [T31](tasks/T31-uidbatches.md): UIDBATCHES (RFC 10022) in both directions | [#51](https://github.com/kiliant/go-imap/issues/51) | root `v1.3.0`, `imapserver/v0.4.0` |
+| A response code for refused authentication credentials | [#21](https://github.com/kiliant/go-imap/issues/21) | root `v1.3.0` |
 
 ## M7 — `imapserver` v1
 
@@ -298,6 +270,21 @@ promise. T33 also settled the version numbers: they align, and
 `RELEASING.md`, "One version number", records what happens if the major
 versions later diverge.
 
+## What is left
+
+All milestones are complete, and no further milestone is planned. The README
+names the released versions. New work starts from an issue on the tracker,
+which also holds the current status.
+
+These capabilities are deferred on purpose. `RFC-COVERAGE.md` has the reasons:
+
+- URLAUTH=BINARY (RFC 5524), in the server only
+- CONVERT (RFC 5259)
+- IMAPSIEVE= (RFC 6785)
+- ANNOTATE-EXPERIMENT-1 (RFC 5257)
+
+The changes that need a new major version are listed under "v2 candidates"
+above.
 
 ## Sequencing
 
