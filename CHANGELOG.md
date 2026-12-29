@@ -23,6 +23,21 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
 
 ## [Unreleased]
 
+### Root module — `github.com/kiliant/go-imap`
+
+#### Fixed
+
+- **imapclient:** a FETCH that the caller gives up while a body section arrives
+  no longer leaves a goroutine and its connection state in memory. The reader
+  goroutine waited for the section to be consumed, even after `Client.Close` or
+  a cancelled `Wait`. This applies to `Fetch`, `FetchUID` and their CONDSTORE
+  and PARTIAL forms. No exported symbol changes. (#250)
+- **imapclient:** if a body section cannot be read to its end, for example
+  because the server dropped the connection, `FetchCommand.Next` returns the
+  error as an `*imap.Error` and the connection is closed. Before, only the
+  section's reader returned the error. `Next` blocked until its context ended.
+  No exported symbol changes. (#250)
+
 ## [imapserver/v1.4.0] - 2026-12-28
 
 ### Server module — `github.com/kiliant/go-imap/imapserver`

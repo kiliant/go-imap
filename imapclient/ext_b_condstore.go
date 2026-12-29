@@ -168,7 +168,7 @@ func (c *Client) fetchSync(name, set string, claims fetchClaim, options *SyncFet
 		if !claims(resp) {
 			return false, nil
 		}
-		return true, readFetchResponse(resp, fc.deliver)
+		return true, fc.readResponse(resp)
 	}, func(success bool, _, _ string) {
 		if success && o.ChangedSince != 0 {
 			// RFC 7162 section 3.1: a FETCH with the CHANGEDSINCE modifier is a

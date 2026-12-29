@@ -261,7 +261,7 @@ func parseObjectID(args string) (string, error) {
 
 // readSyncFetch parses an untagged FETCH or UIDFETCH response into memory.
 //
-// It is deliberately not [readFetchResponse]: that one streams body sections
+// It is deliberately not [FetchCommand.readResponse]: that one streams body sections
 // and blocks until the caller has drained them, which is right for a FETCH the
 // caller is iterating and wrong for the flag updates a SELECT collects into a
 // slice, where nothing would ever drain the literal. Every value here is either

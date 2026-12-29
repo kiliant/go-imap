@@ -18,7 +18,10 @@ import (
 // in immutable portions at each literal and parsing waits for the caller to consume it. A nil wait
 // means there is nothing to stream, and the response is emitted only once it
 // has been decoded completely.
-type LiteralAdapter func(*imapwire.LiteralReader) (reader io.Reader, wait func())
+//
+// An error from wait ends decoding with that error. Nothing more is read from
+// the decoder then: whoever received the reader may still be reading from it.
+type LiteralAdapter func(*imapwire.LiteralReader) (reader io.Reader, wait func() error)
 
 // ReadFetchResponse decodes the part of an untagged FETCH response following
 // its FETCH atom, including the leading space and trailing CRLF.
@@ -134,7 +137,7 @@ func readFetchResponse(dec *imapwire.Decoder, seqNum imap.SeqNum, uid imap.UID, 
 				if err := emitNow(); err != nil {
 					return err
 				}
-				wait()
+				return wait()
 			}
 			return nil
 		}
@@ -185,7 +188,7 @@ func readFetchResponse(dec *imapwire.Decoder, seqNum imap.SeqNum, uid imap.UID, 
 				if err := emitNow(); err != nil {
 					return err
 				}
-				wait()
+				return wait()
 			}
 			return nil
 		case "MODSEQ":
@@ -284,7 +287,7 @@ func readFetchResponse(dec *imapwire.Decoder, seqNum imap.SeqNum, uid imap.UID, 
 // The grammar has nstring for all of them (RFC 3501 section 9, RFC 3516 section
 // 7), so a server may also send a quoted string or NIL. These are complete in
 // memory, and only a literal goes through adapt.
-func readFetchLiteral(dec *imapwire.Decoder, adapt LiteralAdapter) (io.Reader, func(), error) {
+func readFetchLiteral(dec *imapwire.Decoder, adapt LiteralAdapter) (io.Reader, func() error, error) {
 	lr, ok := dec.Literal()
 	if !ok {
 		var value string
