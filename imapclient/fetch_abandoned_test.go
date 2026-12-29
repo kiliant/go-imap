@@ -1,10 +1,12 @@
 package imapclient
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"testing"
 	"time"
 
@@ -97,6 +99,57 @@ func TestFetchAbandonedBeforeReadEndsReader(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+// If a body section cannot be read to its end, the command must end with the
+// error too. Next used to wait for the rest of the section until its context
+// ended.
+func TestFetchFailedBodyEndsCommand(t *testing.T) {
+	for name, response := range map[string]string{
+		"connection dropped": "* 1 FETCH (BODY[] {500}\r\nhello",
+		"NUL in a literal":   "* 1 FETCH (BODY[] {5}\r\nhe\x00lo)\r\n",
+	} {
+		for _, discard := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/discard=%t", name, discard), func(t *testing.T) {
+				clientConn, serverConn := net.Pipe()
+				go func() {
+					defer serverConn.Close()
+					_, _ = serverConn.Write([]byte("* OK [CAPABILITY IMAP4rev1] ready\r\n"))
+					_, _ = bufio.NewReader(serverConn).ReadString('\n')
+					_, _ = serverConn.Write([]byte(response))
+				}()
+				c := NewClient(clientConn, nil)
+				t.Cleanup(func() { _ = c.Close() })
+				if err := c.WaitGreeting(testContext(t), nil); err != nil {
+					t.Fatal(err)
+				}
+				setState(c, StateSelected)
+				cmd := c.Fetch(imap.SeqSetNum(1), nil, &imap.FetchItemBodySection{})
+				data, err := cmd.Next(testContext(t))
+				if err != nil {
+					t.Fatal(err)
+				}
+				literal := data.Items["BODY[]"][0].(*imap.FetchDataBodySection).Literal
+				if discard {
+					err = literal.(io.Closer).Close()
+				} else {
+					_, err = io.ReadAll(literal)
+				}
+				if err == nil {
+					t.Fatal("reading the section succeeded")
+				}
+				_, err = cmd.Next(testContext(t))
+				var imapErr *imap.Error
+				if !errors.As(err, &imapErr) {
+					t.Fatalf("Next() = %v, want an *imap.Error", err)
+				}
+				waitReaderDone(t, c)
+				if got := c.State(); got != StateLogout {
+					t.Fatalf("State() = %v, want logout", got)
+				}
+			})
 		}
 	}
 }

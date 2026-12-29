@@ -44,24 +44,35 @@ type fetchLiteralReader struct {
 	literal   *imapwire.LiteralReader
 	remaining int64
 	done      chan struct{}
+	err       error // why the literal cannot be consumed; set before done is closed
 	once      sync.Once
 }
 
 func newFetchLiteralReader(literal *imapwire.LiteralReader) *fetchLiteralReader {
 	r := &fetchLiteralReader{literal: literal, remaining: literal.Size(), done: make(chan struct{})}
 	if r.remaining == 0 {
-		r.finish()
+		r.finish(nil)
 	}
 	return r
 }
 
-func (r *fetchLiteralReader) finish() { r.once.Do(func() { close(r.done) }) }
+func (r *fetchLiteralReader) finish(err error) {
+	r.once.Do(func() {
+		r.err = err
+		close(r.done)
+	})
+}
 
 func (r *fetchLiteralReader) Read(p []byte) (int, error) {
 	n, err := r.literal.Read(p)
 	r.remaining -= int64(n)
-	if r.remaining == 0 {
-		r.finish()
+	switch {
+	case err != nil && err != io.EOF:
+		// The rest of the literal will never arrive, so the collector must not
+		// wait for it: the command and the connection end with this error.
+		r.finish(err)
+	case r.remaining == 0:
+		r.finish(nil)
 	}
 	return n, err
 }
@@ -69,7 +80,7 @@ func (r *fetchLiteralReader) Read(p []byte) (int, error) {
 func (r *fetchLiteralReader) Close() error {
 	err := r.literal.Discard()
 	r.remaining = 0
-	r.finish()
+	r.finish(err)
 	return err
 }
 
@@ -290,7 +301,7 @@ func (fc *FetchCommand) readResponse(resp *untaggedResponse) error {
 		return stream, func() error {
 			select {
 			case <-stream.done:
-				return nil
+				return stream.err
 			case <-fc.stop:
 				// The tagged response comes after this one, so only closing the
 				// connection can have ended the command. Nobody may be left to
