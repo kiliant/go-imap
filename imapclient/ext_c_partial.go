@@ -254,7 +254,7 @@ func (c *Client) fetchPartial(name, set string, claims fetchClaim, options *Part
 		if !claims(resp) {
 			return false, nil
 		}
-		return true, readFetchResponse(resp, fc.deliver)
+		return true, fc.readResponse(resp)
 	})
 	go func() {
 		<-fc.Command.done

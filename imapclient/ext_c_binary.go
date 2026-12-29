@@ -208,10 +208,8 @@ func fetchOne[T any](ctx context.Context, c *Client, byUID bool, id uint32, item
 // discardUnreadLiteral is the [imapcodec.LiteralAdapter] of fetchOne: each
 // value is handed over with its literal still unread, and whatever the callback
 // left of it is discarded before decoding goes on.
-func discardUnreadLiteral(lr *imapwire.LiteralReader) (io.Reader, func()) {
-	// A failed discard leaves the decoder failed, so the error surfaces at its
-	// next read.
-	return lr, func() { _ = lr.Discard() }
+func discardUnreadLiteral(lr *imapwire.LiteralReader) (io.Reader, func() error) {
+	return lr, lr.Discard
 }
 
 // messageUID returns the UID item of data.

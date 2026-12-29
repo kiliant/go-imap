@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"slices"
 	"sync"
 
@@ -196,7 +197,7 @@ func (c *Client) fetch(name, set string, claims fetchClaim, items []imap.FetchIt
 		if !claims(resp) {
 			return false, nil
 		}
-		return true, readFetchResponse(resp, fc.deliver)
+		return true, fc.readResponse(resp)
 	})
 	go func() {
 		<-fc.Command.done
@@ -276,16 +277,29 @@ func writeFetchItem(enc *imapwire.Encoder, item imap.FetchItem) {
 	imapcodec.WriteFetchItem(enc, item)
 }
 
-func readFetchResponse(resp *untaggedResponse, emit func(*imap.FetchMessageData)) error {
-	return decodeFetch(resp, func(lr *imapwire.LiteralReader) (io.Reader, func()) {
+// readResponse decodes a claimed response and delivers it to Next, in portions
+// that end at each streamed literal.
+func (fc *FetchCommand) readResponse(resp *untaggedResponse) error {
+	return decodeFetch(resp, func(lr *imapwire.LiteralReader) (io.Reader, func() error) {
 		stream := newFetchLiteralReader(lr)
 		if lr.Size() == 0 {
 			// Nothing to stream: no wait, so the response is delivered once
 			// it is complete.
 			return stream, nil
 		}
-		return stream, func() { <-stream.done }
-	}, emit)
+		return stream, func() error {
+			select {
+			case <-stream.done:
+				return nil
+			case <-fc.stop:
+				// The tagged response comes after this one, so only closing the
+				// connection can have ended the command. Nobody may be left to
+				// consume the literal: deliver drops a value that Next did not
+				// take, and a caller can give up on one that it did.
+				return net.ErrClosed
+			}
+		}
+	}, fc.deliver)
 }
 
 // decodeFetch decodes a FETCH or UIDFETCH response.
@@ -297,14 +311,14 @@ func decodeFetch(resp *untaggedResponse, adapt imapcodec.LiteralAdapter, emit fu
 }
 
 // readUnilateralFetch decodes an unsolicited FETCH or UIDFETCH response with
-// the same item grammar as readFetchResponse, but completely: the handler
+// the same item grammar as FetchCommand.readResponse, but completely: the handler
 // receives one value per response, with every item, and may retain it. Each
 // section, BINARY or RFC822 literal is read into memory up to the in-memory
 // literal limit. A larger one is consumed and leaves an empty reader, as
 // readSyncFetch does for a value it cannot keep.
 func readUnilateralFetch(resp *untaggedResponse) (*imap.FetchMessageData, error) {
 	limit := resp.dec.Options().MaxBufferedLiteralSize
-	adapt := func(lr *imapwire.LiteralReader) (io.Reader, func()) {
+	adapt := func(lr *imapwire.LiteralReader) (io.Reader, func() error) {
 		if limit >= 0 && lr.Size() > limit {
 			// A failed discard leaves the decoder failed, so the error
 			// surfaces at its next read.
