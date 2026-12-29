@@ -23,6 +23,12 @@ in `CLAUDE.md` — reaching a v1.0 that does not have to break for the next RFC:
 
 ## [Unreleased]
 
+## [imapserver/v1.4.1] - 2026-12-29
+
+### Server module — `github.com/kiliant/go-imap/imapserver`
+
+This module did not change. It requires root `v1.4.1`, which it matches.
+
 ## [1.4.1] - 2026-12-29
 
 ### Root module — `github.com/kiliant/go-imap`
@@ -2164,6 +2170,7 @@ previous `imapserver/v*` tag.
   interop harness shells out to a container CLI rather than using an SDK.
 
 [Unreleased]: https://github.com/kiliant/go-imap/compare/v1.4.1...HEAD
+[imapserver/v1.4.1]: https://github.com/kiliant/go-imap/releases/tag/imapserver/v1.4.1
 [1.4.1]: https://github.com/kiliant/go-imap/releases/tag/v1.4.1
 [imapserver/v1.4.0]: https://github.com/kiliant/go-imap/releases/tag/imapserver/v1.4.0
 [1.4.0]: https://github.com/kiliant/go-imap/releases/tag/v1.4.0
