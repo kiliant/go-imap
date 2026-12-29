@@ -272,9 +272,9 @@ versions later diverge.
 
 ## What is left
 
-All milestones are complete. Root `v1.4.0` and `imapserver/v1.4.0` are
-published, and no further milestone is planned. New work starts from an issue
-on the tracker, which also holds the current status.
+All milestones are complete, and no further milestone is planned. The README
+names the released versions. New work starts from an issue on the tracker,
+which also holds the current status.
 
 These capabilities are deferred on purpose. `RFC-COVERAGE.md` has the reasons:
 
