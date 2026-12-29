@@ -11,4 +11,4 @@ module github.com/kiliant/go-imap/imapserver
 
 go 1.24
 
-require github.com/kiliant/go-imap v1.4.0
+require github.com/kiliant/go-imap v1.4.1
